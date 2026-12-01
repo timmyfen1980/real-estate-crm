@@ -16,6 +16,7 @@ import {
   enablePortalAccess,
   portalLink,
 } from '@/lib/checklistDb';
+import DealPartiesSection from './DealPartiesSection';
 
 export default function ClientFileDetailPage() {
   const params = useParams();
@@ -1499,6 +1500,8 @@ export default function ClientFileDetailPage() {
           </>)}
         </div>
       </div>
+
+      <DealPartiesSection fileId={fileId} dealId={file?.crm_deal_id || null} />
 
       {/* Delete confirmation modal */}
       {lstPrep && (

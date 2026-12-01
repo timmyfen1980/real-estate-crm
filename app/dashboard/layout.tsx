@@ -533,6 +533,13 @@ const handleLogout = async () => {
             </span>
           </Link>
 
+          <Link href="/dashboard/professionals" className={navItemClass('/dashboard/professionals')}>
+            <span className="flex items-center gap-3">
+              <Handshake className={iconClass} />
+              <span>Professionals</span>
+            </span>
+          </Link>
+
           <div className={sectionLabelClass}>Tools</div>
 
           <Link href="/dashboard/giveaway" className={navItemClass('/dashboard/giveaway')}>
