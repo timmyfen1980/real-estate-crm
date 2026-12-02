@@ -80,7 +80,8 @@ export async function POST(request: NextRequest) {
   const html = buildNewsletterEmail({
     content: CONTENT,
     firstName,
-    headline: 'Help Us Make the Holidays',
+    headline:
+      'Help Us Make the Holidays<br/><span style="font-size:19px; font-weight:700;">For a Local Family in Need</span>',
     teamName: 'Fennessey Comeau Group',
     teamEmail: 'info@thefcgroup.ca',
     teamPhone: '905 493-7355',
