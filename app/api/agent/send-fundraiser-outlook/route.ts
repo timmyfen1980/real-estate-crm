@@ -98,18 +98,21 @@ export async function POST(request: NextRequest) {
       { status: 412 }
     );
   }
+  // Non-null alias: narrowing on `conn` does not carry into the closure
+  // below under strict TS, so capture the checked connection once here.
+  const connOk = conn;
 
   async function freshToken(): Promise<string> {
-    const tokens = await msRefreshTokens(conn.refresh_token);
+    const tokens = await msRefreshTokens(connOk.refresh_token);
     await supabase
       .from('user_mail_connections')
       .update({
         access_token: tokens.accessToken,
-        refresh_token: tokens.refreshToken || conn.refresh_token,
+        refresh_token: tokens.refreshToken || connOk.refresh_token,
         access_expires_at: tokens.expiresAt,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', conn.id);
+      .eq('id', connOk.id);
     return tokens.accessToken;
   }
 
