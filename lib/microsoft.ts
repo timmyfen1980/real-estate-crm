@@ -121,7 +121,20 @@ export async function msGraphMe(
 // whether to retry with a fresh token or fall back to another channel.
 export async function msGraphSendMail(
   accessToken: string,
-  msg: { to: string; subject: string; html: string }
+  msg: {
+    to: string;
+    subject: string;
+    html: string;
+    // Optional inline (CID) attachments — used by sends whose HTML
+    // references cid: images (e.g. the fundraiser email through
+    // buildNewsletterEmail). contentBytes is base64.
+    attachments?: {
+      name: string;
+      contentType: string;
+      contentBytes: string;
+      contentId: string;
+    }[];
+  }
 ): Promise<void> {
   const res = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
     method: "POST",
@@ -134,6 +147,18 @@ export async function msGraphSendMail(
         subject: msg.subject,
         body: { contentType: "HTML", content: msg.html },
         toRecipients: [{ emailAddress: { address: msg.to } }],
+        ...(msg.attachments?.length
+          ? {
+              attachments: msg.attachments.map((a) => ({
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                name: a.name,
+                contentType: a.contentType,
+                contentBytes: a.contentBytes,
+                isInline: true,
+                contentId: a.contentId,
+              })),
+            }
+          : {}),
       },
       saveToSentItems: true,
     }),
