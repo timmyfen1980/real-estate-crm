@@ -52,6 +52,12 @@ export async function POST(request: NextRequest) {
   const to = typeof body.to === 'string' && body.to.includes('@') ? body.to : DEFAULT_TO;
   const firstName = typeof body.firstName === 'string' && body.firstName ? body.firstName : 'Tim';
   const subject = typeof body.subject === 'string' && body.subject ? body.subject : DEFAULT_SUBJECT;
+  const contactId =
+    typeof body.contactId === 'string' && body.contactId
+      ? body.contactId
+      : typeof body.contact_id === 'string' && body.contact_id
+        ? body.contact_id
+        : 'test';
 
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -88,7 +94,7 @@ export async function POST(request: NextRequest) {
     teamPhone: '905 493-7355',
     brokerageName: 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
     brokerageLogoUrl: account?.brokerage_logo_url,
-    unsubscribeLink: `${siteOrigin}/api/unsubscribe?contact_id=test`,
+    unsubscribeLink: `${siteOrigin}/api/unsubscribe?contact_id=${contactId}`,
     ctaLink: WISHLIST,
     ctaText: 'Shop the Amazon Wishlist',
   });
@@ -105,6 +111,7 @@ export async function POST(request: NextRequest) {
   const send = await resend.emails.send({
     from: fromEmail,
     to,
+    replyTo: 'donate@thefcgroup.ca',
     subject,
     html,
     attachments: [
