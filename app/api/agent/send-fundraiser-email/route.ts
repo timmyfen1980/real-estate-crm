@@ -25,15 +25,16 @@ const DEFAULT_SUBJECT = 'Help Us Make the Holidays for a Durham Family';
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 const CONTENT = `
-<p style="margin:0 0 16px;">Hi {{first_name}},</p>
-<p style="margin:0 0 18px;">This holiday season our team is sponsoring a Durham family in need, and we are asking our clients and community to help us give them an unforgettable holiday. Here is how you can help:</p>
+<p style="margin:0 0 16px; font-size:20px; line-height:1.8;">Hi {{first_name}},</p>
+<p style="margin:0 0 18px; font-size:20px; line-height:1.8;">This holiday season our team is sponsoring a Durham family in need, and we are asking our clients and community to help us give them an unforgettable holiday.</p>
+<p style="margin:0 0 20px; font-size:20px; line-height:1.8;">This one became personal. Our team set out to sponsor a local family this year, and we asked our local church if they knew of a family in need. The family they connected us with turned out to be someone I have known for years — we spent over 15 summers working together at a camp for underprivileged children. When we spoke, he told me he just wants to forget these holidays. I want to make them unforgettable for him and his kids instead — and with your help, we can.</p>
 <a href="${DONATE}"><img src="cid:fundraiser" alt="Help Us Make the Holidays — the three things we are looking for" style="width:100%; height:auto; display:block; border:0;" /></a>
-<p style="margin:20px 0 6px;"><strong>Here are the links:</strong></p>
-<p style="margin:0 0 5px;">🎁 <a href="${WISHLIST}" style="color:#B3232A; font-weight:700;">Shop the Amazon wishlist</a></p>
-<p style="margin:0 0 5px;">💸 E-transfer: <strong>donate@thefcgroup.ca</strong></p>
-<p style="margin:0 0 5px;">🧺 <a href="${DONATE}" style="color:#B3232A; font-weight:700;">Grocery cards, food bags and all the details</a></p>
-<p style="margin:14px 0 0;">Questions? Call or text Tim at <strong>905 493-7355</strong>. We are collecting until <strong>Saturday, December 19</strong>.</p>
-<p style="margin:14px 0 0;">Thank you for helping us do this,<br/>Tim, Aidan &amp; Beth</p>`;
+<p style="margin:22px 0 8px; font-size:20px; line-height:1.8;"><strong>Here are the links:</strong></p>
+<p style="margin:0 0 6px; font-size:20px; line-height:1.8;">🎁 <a href="${WISHLIST}" style="color:#B3232A; font-weight:700;">Shop the Amazon wishlist</a></p>
+<p style="margin:0 0 6px; font-size:20px; line-height:1.8;">💸 E-transfer: <strong>donate@thefcgroup.ca</strong></p>
+<p style="margin:0 0 6px; font-size:20px; line-height:1.8;">🧺 <a href="${DONATE}" style="color:#B3232A; font-weight:700;">Grocery cards, food bags and all the details</a></p>
+<p style="margin:16px 0 0; font-size:20px; line-height:1.8;">Questions? Call or text Tim at <strong>905 493-7355</strong>. We are collecting until <strong>Saturday, December 19</strong>.</p>
+<p style="margin:16px 0 0; font-size:20px; line-height:1.8;">Thank you for helping us do this,<br/>Tim, Aidan &amp; Beth</p>`;
 
 export async function POST(request: NextRequest) {
   const auth = request.headers.get('authorization') || '';
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
     content: CONTENT,
     firstName,
     headline:
-      'Help Us Make the Holidays<br/><span style="font-size:19px; font-weight:700;">For a Local Family in Need</span>',
+      'Help Us Make the Holidays<br/><span style="font-size:23px; font-weight:700;">For a Local Family in Need</span>',
     teamName: 'Fennessey Comeau Group',
     teamEmail: 'info@thefcgroup.ca',
     teamPhone: '905 493-7355',
