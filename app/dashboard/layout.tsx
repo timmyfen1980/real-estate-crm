@@ -433,7 +433,7 @@ const handleLogout = async () => {
 
       {/* Sidebar */}
       <aside className="w-64 bg-white border-r flex flex-col">
-        <div className="px-6 h-[72px] border-b flex items-center gap-3">
+        <div className={`px-6 border-b flex items-center gap-3 ${!isPlatformAccount && brandBrokerageLogo ? 'py-4' : 'h-[72px]'}`}>
   {!isPlatformAccount && brandBrokerageLogo ? (
     <>
       {/* Solo accounts: the brokerage (Hallmark) logo sits top-left —
@@ -444,7 +444,7 @@ const handleLogout = async () => {
       <img
         src={brandBrokerageLogo}
         alt={brandName}
-        className="h-12 w-auto max-w-full shrink-0 object-contain"
+        className="w-full h-auto object-contain"
       />
     </>
   ) : !isPlatformAccount && brandHeadshot ? (
