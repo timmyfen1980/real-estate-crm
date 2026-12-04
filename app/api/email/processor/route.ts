@@ -165,7 +165,7 @@ export async function GET(req: Request) {
             const { data: contact } = await supabase
               .from('contacts')
               .select(
-                'email, first_name, assigned_user_id, account_id'
+                'id, email, first_name, assigned_user_id, account_id'
               )
               .eq('id', enr.contact_id)
               .single()
