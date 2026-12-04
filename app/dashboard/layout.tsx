@@ -890,3 +890,4 @@ const handleLogout = async () => {
     </div>
   )
 }
+// Deploy nudge: offers workspace stays FC-only until the per-account offers build ships.
