@@ -1,11 +1,16 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import {
   PLATFORM_ACCOUNT_ID,
   getActiveMembership,
 } from '@/lib/currentAccount';
+import {
+  SOCIAL_TEMPLATES,
+  type SocialTemplate,
+} from '@/lib/socialTemplates';
 
 interface Member {
   id: string;
@@ -85,37 +90,21 @@ function templateBaseFor(accountId: string | null): string {
   return `${STORAGE_PUBLIC}/${accountId}/brand/social-templates`;
 }
 
-interface SocialTemplate {
-  name: string;
-  file: string;
-  format: string;
-  use: string;
-}
-
-const SOCIAL_TEMPLATES: SocialTemplate[] = [
-  { name: 'Open House Cover', file: 'tpl-open-house-cover.png', format: 'Carousel · slide 1', use: 'First image of every open house post. Generic on purpose — never carries an address, price or time.' },
-  { name: 'Open House Listing Slide', file: 'tpl-open-house-slide.png', format: 'Carousel · slide 2', use: 'The listing itself: photo set, price, address, specs and the open house day and time.' },
-  { name: 'Just Listed — Hero', file: 'tpl-just-listed-1.png', format: 'Carousel · slide 1', use: 'New listing opener: price, address, specs and the swipe invite.' },
-  { name: 'Just Listed — Interior Feature', file: 'tpl-just-listed-interior.png', format: 'Carousel · middle', use: 'Full-photo slide with one feature callout. Repeat for each room or feature worth showing.' },
-  { name: 'Team Closing Slide', file: 'tpl-team-closing.png', format: 'Carousel · last', use: 'Ends every listing carousel: the team, a price recap and the book-a-showing call to action.' },
-  { name: 'Just Listed — Single Image', file: 'tpl-just-listed-single.png', format: 'Single image', use: 'One-image version for when there is no carousel.' },
-  { name: 'Just Sold — Hero', file: 'tpl-just-sold-1.png', format: 'Carousel · slide 1', use: 'Sold price and how fast it went. No client names without their permission.' },
-  { name: 'Just Sold — Story', file: 'tpl-just-sold-2.png', format: 'Carousel · slide 2', use: 'How the sale came together, with the team. Fair framing when the buyer is also our client.' },
-  { name: 'New Price', file: 'tpl-new-price.png', format: 'Single or carousel · slide 1', use: 'Price change announcement. Never shows the old price struck through.' },
-  { name: 'Coming Soon', file: 'tpl-coming-soon.png', format: 'Single image', use: 'Pre-listing teaser: area and home type only — no price, no address.' },
-  { name: 'Just Leased', file: 'tpl-just-leased.png', format: 'Carousel · slide 1', use: 'For lease deals: monthly rent, specs and the swipe invite.' },
-  { name: 'Market Update', file: 'tpl-market-update.png', format: 'Single image', use: 'Monthly stats and rate-decision posts: three numbers, the team, and a what-it-means line.' },
-  { name: 'Testimonial', file: 'tpl-testimonial.png', format: 'Single image', use: 'Quote card for a client review. Also generated automatically in the Testimonials manager.' },
-  { name: 'Announcement — Closing Slide', file: 'tpl-announcement.png', format: 'Carousel · page 2 / last · or single', use: 'The universal closing page: ends multi-slide posts (Just Sold, Market Update, announcements) — swap the headline and paragraph. Also works as a single announcement post.' },
-];
-
 export default function BrandImagesPage() {
+  const router = useRouter();
   const [members, setMembers] = useState<Member[]>([]);
   const [membersError, setMembersError] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [heroUrl, setHeroUrl] = useState('');
   const [uploading, setUploading] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [startingKey, setStartingKey] = useState<string | null>(null);
+  // Non-platform accounts: which of the shared template files exist
+  // in THIS account's own storage folder (null = not probed yet).
+  // The board shows only an account's own templates — never the FC
+  // account's — and stays hidden until at least one of its own
+  // masters exists.
+  const [ownFiles, setOwnFiles] = useState<string[] | null>(null);
 
   // The hero preview is the ACTIVE account's own header image —
   // never the FC account's hero route.
@@ -140,6 +129,34 @@ export default function BrandImagesPage() {
       }
     })();
   }, []);
+
+  // Probe this account's own template masters (non-platform accounts
+  // only — the platform account's board is unconditional).
+  useEffect(() => {
+    if (!accountId || accountId === PLATFORM_ACCOUNT_ID) return;
+    let cancelled = false;
+    (async () => {
+      const base = templateBaseFor(accountId);
+      const checks = await Promise.all(
+        SOCIAL_TEMPLATES.map(async (t) => {
+          try {
+            const r = await fetch(`${base}/${t.file}`, { method: 'HEAD' });
+            return r.ok ? t.file : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      if (!cancelled) {
+        setOwnFiles(
+          checks.filter((f): f is string => typeof f === 'string')
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId]);
 
   useEffect(() => {
     (async () => {
@@ -183,7 +200,44 @@ export default function BrandImagesPage() {
     }
   };
 
+  // Start a draft lead campaign from a template: the create route
+  // records the design seed (creative.template) and the draft is born
+  // paused / not_sent / $0 — a click here can never publish or spend.
+  // Lands on the campaigns board with the new card expanded.
+  const startCampaign = async (t: SocialTemplate) => {
+    setStartingKey(t.key);
+    setMessage('');
+    try {
+      const res = await fetch('/api/lead-campaigns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: t.name,
+          goal: t.goal,
+          capture_type: t.captureType,
+          status: 'paused',
+          template_key: t.key,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.campaign?.id) {
+        throw new Error(data.error || 'Could not start the campaign.');
+      }
+      router.push(`/dashboard/lead-campaigns?created=${data.campaign.id}`);
+    } catch (err: any) {
+      setMessage(`Error: ${err.message}`);
+      setStartingKey(null);
+    }
+  };
+
   const firstName = (m: Member) => (m.full_name || 'Team member').split(' ')[0];
+
+  const isPlatformAccount = accountId === PLATFORM_ACCOUNT_ID;
+  const visibleTemplates = isPlatformAccount
+    ? SOCIAL_TEMPLATES
+    : SOCIAL_TEMPLATES.filter((t) => (ownFiles ?? []).includes(t.file));
+  const showTemplateBoard =
+    accountId !== null && (isPlatformAccount || visibleTemplates.length > 0);
 
   return (
     <div className="p-8 max-w-6xl mx-auto">
@@ -273,7 +327,7 @@ export default function BrandImagesPage() {
         ))}
       </div>
 
-      {accountId === PLATFORM_ACCOUNT_ID && (
+      {showTemplateBoard && (
       <div className="mt-8 bg-white rounded-xl border border-gray-200 p-6">
         <h2 className="text-xl font-semibold">Social Media Templates</h2>
         <p className="text-gray-600 text-sm mt-1 mb-1">
@@ -288,7 +342,7 @@ export default function BrandImagesPage() {
           All templates are 1080×1350 (Instagram portrait).
         </p>
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {SOCIAL_TEMPLATES.map((t) => (
+          {visibleTemplates.map((t) => (
             <div key={t.file} className="rounded-lg border border-gray-200 overflow-hidden">
               <img
                 src={`${templateBaseFor(accountId)}/${t.file}`}
@@ -306,6 +360,16 @@ export default function BrandImagesPage() {
                 <p className="font-semibold text-sm">{t.name}</p>
                 <p className="text-xs font-medium text-red-700 mt-0.5">{t.format}</p>
                 <p className="text-xs text-gray-600 mt-1 leading-5">{t.use}</p>
+                <button
+                  type="button"
+                  onClick={() => startCampaign(t)}
+                  disabled={startingKey !== null}
+                  className="mt-3 w-full bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {startingKey === t.key
+                    ? 'Starting…'
+                    : 'Start a campaign with this template'}
+                </button>
               </div>
             </div>
           ))}

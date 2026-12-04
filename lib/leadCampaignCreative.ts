@@ -92,6 +92,12 @@ export interface CampaignCreative {
   // Layer 5: plain-words reason the last slide generation failed
   // (null when the creative is healthy).
   error: string | null;
+  // Design seed: the social template this campaign was started from
+  // on the Brand Images board (lib/socialTemplates.ts), recorded at
+  // create time. Informational — generation does not branch on it;
+  // Rea reads it when building the campaign's finished posts from
+  // that layout. Null for campaigns created any other way.
+  template: { key: string; name: string; file: string } | null;
 }
 
 export const EMPTY_CREATIVE: CampaignCreative = {
@@ -102,6 +108,7 @@ export const EMPTY_CREATIVE: CampaignCreative = {
   slides: [],
   photos: [],
   error: null,
+  template: null,
 };
 
 const STORAGE_ROOT =
@@ -170,6 +177,22 @@ export function parseCreative(raw: any): CampaignCreative {
     ).slice(0, MAX_PHOTOS),
     error:
       typeof raw.error === 'string' && raw.error ? raw.error : null,
+    template:
+      raw.template &&
+      typeof raw.template === 'object' &&
+      typeof raw.template.key === 'string' &&
+      raw.template.key &&
+      typeof raw.template.name === 'string' &&
+      raw.template.name
+        ? {
+            key: raw.template.key,
+            name: raw.template.name,
+            file:
+              typeof raw.template.file === 'string'
+                ? raw.template.file
+                : '',
+          }
+        : null,
   };
 }
 
@@ -818,6 +841,7 @@ export async function generateCampaignGraphic(
     slides: [],
     photos: creative.photos,
     error: null,
+    template: creative.template,
     // A regenerated graphic is a NEW creative: any earlier send state
     // belongs to the old image, so reset it — the new one must be
     // reviewed and requested again.
@@ -1595,6 +1619,7 @@ export async function generateCampaignSlides(
       slides: urls,
       photos: prev.photos,
       error: null,
+      template: prev.template,
     };
     await saveCreative(supabase, campaign.account_id, campaign.id, next);
     return next;

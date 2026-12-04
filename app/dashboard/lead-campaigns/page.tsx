@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface CampaignCounts {
   pulled: number;
@@ -25,6 +25,7 @@ interface CampaignCreative {
   instagram: CampaignInstagram;
   slides: string[];
   error: string | null;
+  template: { key: string; name: string; file: string } | null;
 }
 
 // All campaign posts go on the GROUP account first (Tim's standing
@@ -228,6 +229,9 @@ export default function LeadCampaignsPage() {
 
   // Campaign cards are collapsed by default — click a card header to expand it
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  // Set when the board is landed on from the Brand Images template
+  // board (?created=<id>): that card starts expanded + highlighted.
+  const [highlightId, setHighlightId] = useState('');
   const [igUsername, setIgUsername] = useState<string>(IG_FALLBACK);
   const toggleCampaign = (id: string) =>
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -255,6 +259,28 @@ export default function LeadCampaignsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Landing from the template board: expand the just-created draft,
+  // scroll it into view, and ring it briefly so it is obvious which
+  // card is new. Runs once, after the first successful load.
+  const landedRef = useRef(false);
+  useEffect(() => {
+    if (landedRef.current || loading || campaigns.length === 0) return;
+    landedRef.current = true;
+    const createdId = new URLSearchParams(window.location.search).get(
+      'created'
+    );
+    if (!createdId) return;
+    if (!campaigns.some((c) => c.id === createdId)) return;
+    setExpandedIds((prev) => ({ ...prev, [createdId]: true }));
+    setHighlightId(createdId);
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`campaign-${createdId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    setTimeout(() => setHighlightId(''), 5000);
+  }, [campaigns, loading]);
 
   async function copyText(key: string, text: string) {
     try {
@@ -339,6 +365,23 @@ export default function LeadCampaignsPage() {
           )
         : [],
       error: typeof raw.error === 'string' && raw.error ? raw.error : null,
+      template:
+        raw.template &&
+        typeof raw.template === 'object' &&
+        typeof raw.template.name === 'string' &&
+        raw.template.name
+          ? {
+              key:
+                typeof raw.template.key === 'string'
+                  ? raw.template.key
+                  : '',
+              name: raw.template.name,
+              file:
+                typeof raw.template.file === 'string'
+                  ? raw.template.file
+                  : '',
+            }
+          : null,
       instagram: {
         status: ['requested', 'posted', 'failed'].includes(ig.status)
           ? ig.status
@@ -762,7 +805,15 @@ export default function LeadCampaignsPage() {
       )}
 
       {campaigns.map((c) => (
-        <div key={c.id} style={cardStyle}>
+        <div
+          key={c.id}
+          id={`campaign-${c.id}`}
+          style={
+            c.id === highlightId
+              ? { ...cardStyle, boxShadow: `0 0 0 2px ${RED}` }
+              : cardStyle
+          }
+        >
           <div
             style={{
               display: 'flex',
@@ -931,6 +982,20 @@ export default function LeadCampaignsPage() {
                 {readiness(c).text}
               </span>
             </div>
+
+            {getCreative(c).template && (
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: '#6b7280',
+                  marginBottom: '10px',
+                }}
+              >
+                Design: started from the{' '}
+                {getCreative(c).template?.name} social template — the
+                finished post is built from that layout.
+              </div>
+            )}
 
             {getCreative(c).designed_url && (
               <img

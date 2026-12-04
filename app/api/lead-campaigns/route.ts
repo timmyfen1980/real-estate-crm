@@ -37,8 +37,10 @@ import {
 } from '@/lib/leadCampaigns';
 import {
   CREATIVE_BUCKET,
+  EMPTY_CREATIVE,
   parseCreative,
 } from '@/lib/leadCampaignCreative';
+import { findSocialTemplate } from '@/lib/socialTemplates';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -173,9 +175,33 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const goal = typeof body.goal === 'string' ? body.goal : 'sellers';
+    // A campaign started from the Brand Images template board names
+    // its design by key; the key is validated against the shared
+    // template list and recorded on the campaign's creative as the
+    // design seed. The template also supplies the goal / capture
+    // defaults when the caller did not pick its own.
+    const templateKey =
+      typeof body.template_key === 'string' ? body.template_key.trim() : '';
+    const template = templateKey ? findSocialTemplate(templateKey) : undefined;
+    if (templateKey && !template) {
+      return NextResponse.json(
+        { error: 'Unknown template.' },
+        { status: 400 }
+      );
+    }
+    const goal =
+      typeof body.goal === 'string' ? body.goal : template?.goal || 'sellers';
     const captureType =
-      typeof body.capture_type === 'string' ? body.capture_type : 'valuation';
+      typeof body.capture_type === 'string'
+        ? body.capture_type
+        : template?.captureType || 'valuation';
+    // Drafts start 'paused': the template board creates paused drafts
+    // so a click can never publish, activate, or spend. Manual
+    // creates keep the historical default ('active').
+    const status = typeof body.status === 'string' ? body.status : 'active';
+    if (!(CAMPAIGN_STATUSES as readonly string[]).includes(status)) {
+      return NextResponse.json({ error: 'Unknown status.' }, { status: 400 });
+    }
     const caption =
       typeof body.caption === 'string' && body.caption.trim()
         ? body.caption.trim()
@@ -243,24 +269,40 @@ export async function POST(req: NextRequest) {
         ? body.capture_url.trim()
         : null
     );
+    const insertRow: Record<string, any> = {
+      account_id: ctx.accountId,
+      name,
+      slug,
+      goal,
+      channel: 'social',
+      capture_type: captureType,
+      capture_url: captureUrl,
+      tracked_url: captureUrl ? `${captureUrl}?c=${slug}` : null,
+      caption,
+      budget_amount: budgetAmount,
+      budget_days: budgetDays,
+      audience,
+      status,
+      meta_status: 'not_sent',
+      created_by: ctx.userId,
+    };
+    if (template) {
+      // The design seed rides in the creative jsonb from birth, so
+      // the create-time creative bootstrap (and every later
+      // regeneration) carries it forward via parseCreative.
+      insertRow.creative = {
+        ...EMPTY_CREATIVE,
+        instagram: { ...EMPTY_CREATIVE.instagram },
+        template: {
+          key: template.key,
+          name: template.name,
+          file: template.file,
+        },
+      };
+    }
     const { data, error } = await supabase
       .from('lead_campaigns')
-      .insert({
-        account_id: ctx.accountId,
-        name,
-        slug,
-        goal,
-        channel: 'social',
-        capture_type: captureType,
-        capture_url: captureUrl,
-        tracked_url: captureUrl ? `${captureUrl}?c=${slug}` : null,
-        caption,
-        budget_amount: budgetAmount,
-        budget_days: budgetDays,
-        audience,
-        status: 'active',
-        created_by: ctx.userId,
-      })
+      .insert(insertRow)
       .select(CAMPAIGN_SELECT)
       .single();
     if (error) throw error;
