@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import TeamIdentityCard from '@/app/components/TeamIdentityCard'
 
@@ -59,11 +60,7 @@ const [userRole, setUserRole] = useState<string | null>(null)
       setFullName(user.user_metadata?.full_name || '')
       setPhone(user.user_metadata?.phone || '')
 
-      const { data: membership } = await supabase
-  .from('account_users')
-  .select('account_id, role')
-  .eq('user_id', user.id)
-  .maybeSingle()
+      const membership = await getActiveMembership(supabase, user.id)
       if (!membership) {
         setLoading(false)
         return

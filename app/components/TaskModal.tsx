@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 
 type Task = {
   id: string
@@ -69,11 +70,7 @@ export default function TaskModal({
 
       if (!user) return
 
-      const { data: membership } = await supabase
-        .from('account_users')
-        .select('account_id')
-        .eq('user_id', user.id)
-        .single()
+      const membership = await getActiveMembership(supabase, user.id)
 
       if (!membership?.account_id) return
 
@@ -109,11 +106,7 @@ export default function TaskModal({
   data: { user },
 } = await supabase.auth.getUser()
 
-const { data: membership } = await supabase
-  .from('account_users')
-  .select('account_id')
-  .eq('user_id', user?.id)
-  .single()
+const membership = await getActiveMembership(supabase, user?.id || '')
 
 const payload = {
   title,

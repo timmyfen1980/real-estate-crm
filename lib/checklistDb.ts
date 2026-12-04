@@ -3,6 +3,7 @@
 
 import { supabase } from '@/lib/supabaseClient';
 import { CHECKLISTS, ChecklistType } from '@/lib/checklists';
+import { getActiveMembership } from '@/lib/currentAccount';
 
 export interface ClientFile {
   id: string;
@@ -49,11 +50,7 @@ export interface ClientDocument {
 export async function getAccountId(): Promise<string | null> {
   const { data: userData } = await supabase.auth.getUser();
   if (!userData.user) return null;
-  const { data: membership } = await supabase
-    .from('account_users')
-    .select('account_id')
-    .eq('user_id', userData.user.id)
-    .single();
+  const membership = await getActiveMembership(supabase, userData.user.id);
   return membership?.account_id ?? null;
 }
 

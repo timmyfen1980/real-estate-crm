@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import EmailPreviewModal from '@/components/email/EmailPreviewModal'
 import { buildEmailTemplate } from '@/lib/emailTemplates'
 
@@ -35,11 +36,7 @@ export default function NewCampaignPage() {
         .single()
 
       // account link
-      const { data: membership } = await supabase
-        .from('account_users')
-        .select('account_id')
-        .eq('user_id', user.id)
-        .single()
+      const membership = await getActiveMembership(supabase, user.id)
 
       let acct = null
 

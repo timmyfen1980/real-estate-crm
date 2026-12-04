@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
+import { cookies } from 'next/headers'
+import { resolveActiveMembership } from '@/lib/currentAccount'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
@@ -31,12 +33,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // 🧠 Get account
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', user.id)
-      .single()
+    // 🧠 Get account (the caller's ACTIVE account — see lib/currentAccount)
+    const cookieStore = await cookies()
+    const membership = await resolveActiveMembership(
+      supabase,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    )
 
     if (!membership?.account_id) {
       return NextResponse.json(

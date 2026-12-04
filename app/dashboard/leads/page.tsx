@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FollowUpModal from '@/app/components/FollowUpModal'
 import { properName } from '@/lib/nameCase'
@@ -74,10 +75,7 @@ const [newLead, setNewLead] = useState({
       return
     }
 
-    const { data: membership } = await supabase
-      .from('account_users')
-    .select('account_id, role')      .eq('user_id', user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, user.id)
 
     if (!membership) return
 
@@ -422,11 +420,7 @@ const createLead = async () => {
 
   if (!user) return
 
-  const { data: membership } = await supabase
-    .from('account_users')
-    .select('account_id, role')
-    .eq('user_id', user.id)
-    .single()
+  const membership = await getActiveMembership(supabase, user.id)
 
   if (!membership) return
 

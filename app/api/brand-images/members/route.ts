@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 // GET /api/brand-images/members — the signed-in user's team, for the Brand
 // Images page. Returns every member of the caller's account with their
@@ -26,16 +27,15 @@ export async function GET() {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', user.id)
-      .limit(1)
-      .single();
+    const membership = await resolveActiveMembership(
+      supabase,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    );
     if (!membership) {
       return NextResponse.json({ members: [] });
     }
-    const accountId = (membership as any).account_id;
+    const accountId = membership.account_id;
 
     const { data: rows } = await supabase
       .from('account_users')

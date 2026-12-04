@@ -17,6 +17,7 @@ import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { buildEmailTemplate } from '@/lib/emailTemplates';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 function serviceClient() {
   return createClient(
@@ -111,11 +112,11 @@ export async function POST(req: NextRequest) {
         .eq('id', user.id)
         .single();
       profile = data || null;
-      const { data: membership } = await supabase
-        .from('account_users')
-        .select('account_id')
-        .eq('user_id', user.id)
-        .single();
+      const membership = await resolveActiveMembership(
+        supabase,
+        user.id,
+        cookieStore.get('fc_active_account_id')?.value
+      );
       if (membership?.account_id) {
         const { data: acct } = await supabase
           .from('accounts')

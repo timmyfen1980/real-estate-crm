@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import TaskModal from '@/app/components/TaskModal'
 import FollowUpModal from '@/app/components/FollowUpModal'
 
@@ -245,11 +246,7 @@ console.log('ACCOUNT USERS ERROR:', accountUsersError)
     const { data: currentUser } = await supabase.auth.getUser()
 
     if (currentUser.user) {
-  const { data: membership } = await supabase
-    .from('account_users')
-    .select('account_id, role')
-    .eq('user_id', currentUser.user.id)
-    .single()
+  const membership = await getActiveMembership(supabase, currentUser.user.id)
 
   if (!membership) return
 

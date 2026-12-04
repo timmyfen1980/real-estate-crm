@@ -29,6 +29,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendFollowupEmail } from '@/lib/outlookSend';
 import { properName } from '@/lib/nameCase';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 const TEAM_PHONE = '905 493-7355';
 const BROKERAGE = 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.';
@@ -196,11 +197,12 @@ export async function POST(req: NextRequest) {
 
     const supabase = serviceDb();
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id, role')
-      .eq('user_id', user.id)
-      .single();
+    const cookieStore = await cookies();
+    const membership = await resolveActiveMembership(
+      supabase,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    );
     if (!membership?.account_id) {
       return NextResponse.json({ error: 'No account found.' }, { status: 400 });
     }

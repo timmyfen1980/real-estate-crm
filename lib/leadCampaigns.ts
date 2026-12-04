@@ -23,6 +23,7 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 export const CAPTURE_URLS: Record<string, string> = {
   valuation: 'https://www.thefcgroup.ca/valuation',
@@ -152,13 +153,13 @@ export async function requireLeadCampaignAccess(): Promise<LeadCampaignAuthResul
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
 
-  const { data: membership, error: membershipError } = await supabase
-    .from('account_users')
-    .select('account_id, role')
-    .eq('user_id', user.id)
-    .single();
+  const membership = await resolveActiveMembership(
+    supabase,
+    user.id,
+    cookieStore.get('fc_active_account_id')?.value
+  );
 
-  if (membershipError || !membership) {
+  if (!membership) {
     return {
       ok: false,
       response: NextResponse.json(

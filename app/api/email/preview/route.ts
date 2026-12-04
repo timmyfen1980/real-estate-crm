@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { buildEmailTemplate } from '@/lib/emailTemplates'
+import { cookies } from 'next/headers'
+import { resolveActiveMembership } from '@/lib/currentAccount'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -25,11 +27,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const { data: membership } = await supabase
-    .from('account_users')
-    .select('account_id')
-    .eq('user_id', user.id)
-    .single()
+  const cookieStore = await cookies()
+  const membership = await resolveActiveMembership(
+    supabase,
+    user.id,
+    cookieStore.get('fc_active_account_id')?.value
+  )
 
   const { data: account } = await supabase
     .from('accounts')

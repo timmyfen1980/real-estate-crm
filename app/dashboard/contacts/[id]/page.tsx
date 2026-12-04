@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { properName } from '@/lib/nameCase'
 import { ChevronDown } from 'lucide-react'
 
@@ -179,11 +180,7 @@ const [formData, setFormData] = useState<any>(null)
 
     if (!user) return
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id, role')
-      .eq('user_id', user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, user.id)
 
     if (!membership) return
 
@@ -553,11 +550,7 @@ const removeCampaign = async (
       // Leave a note on the file so the change is visible later.
       const { data: userData } = await supabase.auth.getUser()
       if (userData.user) {
-        const { data: membership } = await supabase
-          .from('account_users')
-          .select('account_id')
-          .eq('user_id', userData.user.id)
-          .single()
+        const membership = await getActiveMembership(supabase, userData.user.id)
         if (membership) {
           const { data: noteRow } = await supabase
             .from('notes')
@@ -590,11 +583,7 @@ const removeCampaign = async (
     const { data: userData } = await supabase.auth.getUser()
     if (!userData.user) return
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', userData.user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, userData.user.id)
 
     if (!membership) return
 
@@ -628,11 +617,7 @@ const addTask = async () => {
   const { data: userData } = await supabase.auth.getUser()
   if (!userData.user) return
 
-  const { data: membership } = await supabase
-    .from('account_users')
-    .select('account_id')
-    .eq('user_id', userData.user.id)
-    .single()
+  const membership = await getActiveMembership(supabase, userData.user.id)
 
   if (!membership) return
 
@@ -690,11 +675,7 @@ const completeTask = async (taskId: string) => {
   const { data: userData } = await supabase.auth.getUser()
   if (!userData.user) return
 
-  const { data: membership } = await supabase
-    .from('account_users')
-    .select('account_id')
-    .eq('user_id', userData.user.id)
-    .single()
+  const membership = await getActiveMembership(supabase, userData.user.id)
 
   if (!membership) return
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { properName } from '@/lib/nameCase'
 import { useRouter } from 'next/navigation'
 
@@ -60,11 +61,7 @@ export default function NewDealPage() {
     const userId = userData.user.id
     setAssignedUserId(userId)
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', userId)
-      .single()
+    const membership = await getActiveMembership(supabase, userId)
 
     if (!membership) return
 
@@ -136,11 +133,7 @@ setTeamMembers(
     const { data: userData } = await supabase.auth.getUser()
     if (!userData.user) return
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', userData.user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, userData.user.id)
 
     if (!membership) return
 

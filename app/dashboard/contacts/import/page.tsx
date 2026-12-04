@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Papa from 'papaparse'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { properName } from '@/lib/nameCase'
 
 type ParsedRow = Record<string, any>
@@ -61,19 +62,9 @@ if (!user) {
 
   setCurrentUserId(user.id)
 
- const { data: membership, error: membershipError } = await supabase
-  .from('account_users')
-  .select('account_id, role')
-  .eq('user_id', user.id)
-  .single()
+ const membership = await getActiveMembership(supabase, user.id)
 
-console.log("IMPORT STEP 2.5 membership lookup", membership, membershipError)
-
-if (membershipError) {
-  console.log("IMPORT ERROR: membership lookup failed", membershipError)
-  setLoading(false)
-  return
-}
+console.log("IMPORT STEP 2.5 membership lookup", membership)
 
 if (!membership) {
   console.log("IMPORT ERROR: membership missing")
@@ -214,13 +205,9 @@ if (!user) {
     return
   }
 
-  const { data: membership, error } = await supabase
-    .from('account_users')
-    .select('account_id, role')
-    .eq('user_id', user.id)
-    .single()
+  const membership = await getActiveMembership(supabase, user.id)
 
-  console.log("STEP 4: membership", membership, error)
+  console.log("STEP 4: membership", membership)
   console.log("STEP 4.5 reached")
 
   if (!membership) {
@@ -277,20 +264,9 @@ if (!user) {
   return
 }
 
-  const { data: membership, error: membershipError } = await supabase
-  .from('account_users')
-  .select('account_id, role')
-  .eq('user_id', user.id)
-  .single()
+  const membership = await getActiveMembership(supabase, user.id)
 
 console.log("IMPORT STEP 2.5 membership result", membership)
-console.log("IMPORT STEP 2.6 membership error", membershipError)
-
-if (membershipError) {
-  console.log("IMPORT ERROR: membership query failed", membershipError)
-  setLoading(false)
-  return
-}
 
 if (!membership) {
   console.log("IMPORT ERROR: membership missing")

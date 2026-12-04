@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 
 type Deal = {
@@ -32,11 +33,7 @@ export default function DealsPage() {
     const { data: userData } = await supabase.auth.getUser()
     if (!userData.user) return
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', userData.user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, userData.user.id)
 
     if (!membership) return
 

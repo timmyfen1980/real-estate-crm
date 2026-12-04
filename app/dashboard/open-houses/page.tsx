@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import { QRCodeCanvas } from 'qrcode.react'
 import Link from 'next/link'
@@ -59,11 +60,7 @@ const [endTime, setEndTime] = useState('16:00')
       return
     }
 
-    const { data: membership } = await supabase
-  .from('account_users')
-  .select('account_id')
-  .eq('user_id', user.id)
-  .single()
+    const membership = await getActiveMembership(supabase, user.id)
 
     if (!membership) return
 
@@ -150,13 +147,9 @@ const createEvent = async () => {
 
     if (!user) throw new Error('User not authenticated')
 
-    const { data: membership, error: membershipError } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, user.id)
 
-    if (membershipError || !membership)
+    if (!membership)
       throw new Error('Account membership not found')
 
     let propertyId = selectedProperty

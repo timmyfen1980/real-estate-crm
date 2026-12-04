@@ -16,6 +16,7 @@ import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getTeamIdentity } from '@/lib/teamIdentity';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 const ACCOUNT_FIELDS = [
   'team_name',
@@ -57,12 +58,15 @@ function serviceDb(): SupabaseClient {
 }
 
 async function resolveAccount(supabase: SupabaseClient, userId: string) {
-  const { data } = await supabase
-    .from('account_users')
-    .select('account_id, role')
-    .eq('user_id', userId)
-    .single();
-  return data as { account_id: string; role: string } | null;
+  const cookieStore = await cookies();
+  const membership = await resolveActiveMembership(
+    supabase,
+    userId,
+    cookieStore.get('fc_active_account_id')?.value
+  );
+  return membership
+    ? { account_id: membership.account_id, role: membership.role }
+    : null;
 }
 
 export async function GET() {

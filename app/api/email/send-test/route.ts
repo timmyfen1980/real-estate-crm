@@ -6,6 +6,7 @@ import { Resend } from 'resend'
 import { buildEmailTemplate } from '@/lib/emailTemplates'
 import { readFileSync } from 'fs'
 import { join } from 'path'
+import { resolveActiveMembership } from '@/lib/currentAccount'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
@@ -84,11 +85,11 @@ export async function POST(req: Request) {
         process.env.SUPABASE_SERVICE_ROLE_KEY!
       )
 
-      const { data: membership } = await admin
-        .from('account_users')
-        .select('account_id')
-        .eq('user_id', user.id)
-        .single()
+      const membership = await resolveActiveMembership(
+        admin,
+        user.id,
+        cookieStore.get('fc_active_account_id')?.value
+      )
 
       const { data: account } = await admin
         .from('accounts')

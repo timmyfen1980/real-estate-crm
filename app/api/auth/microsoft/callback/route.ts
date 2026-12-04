@@ -11,6 +11,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { msExchangeCode, msGraphMe } from "@/lib/microsoft";
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 function serviceClient() {
   return createClient(
@@ -67,11 +68,11 @@ export async function GET(req: NextRequest) {
     const me = await msGraphMe(tokens.accessToken);
 
     const supabase = serviceClient();
-    const { data: membership } = await supabase
-      .from("account_users")
-      .select("account_id")
-      .eq("user_id", user.id)
-      .maybeSingle();
+    const membership = await resolveActiveMembership(
+      supabase,
+      user.id,
+      cookieStore.get("fc_active_account_id")?.value
+    );
     if (!membership) throw new Error("No account membership for this user.");
 
     const { error } = await supabase.from("user_mail_connections").upsert(

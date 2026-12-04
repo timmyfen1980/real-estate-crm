@@ -18,6 +18,7 @@ import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { stampLeadContacted } from '@/lib/leadContacted';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 async function requireUser() {
   const cookieStore = await cookies();
@@ -61,11 +62,12 @@ export async function POST(
 
     const supabase = serviceDb();
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id, role')
-      .eq('user_id', user.id)
-      .single();
+    const cookieStore = await cookies();
+    const membership = await resolveActiveMembership(
+      supabase,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    );
     if (!membership?.account_id) {
       return NextResponse.json({ error: 'No account found.' }, { status: 400 });
     }

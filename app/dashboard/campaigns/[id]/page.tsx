@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import EmailPreviewModal from '@/components/email/EmailPreviewModal'
 import { buildEmailTemplate, buildNewsletterEmail } from '@/lib/emailTemplates'
 
@@ -245,11 +246,7 @@ setAvailableContacts(filteredAvailable)
           .eq('id', user.id)
           .single()
 
-        const { data: membership } = await supabase
-          .from('account_users')
-          .select('account_id')
-          .eq('user_id', user.id)
-          .single()
+        const membership = await getActiveMembership(supabase, user.id)
 
         let accountData = null
 

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { properName } from '@/lib/nameCase'
 
 export default function NewContactPage() {
@@ -55,11 +56,7 @@ export default function NewContactPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, user.id)
 
     if (!membership) return
 

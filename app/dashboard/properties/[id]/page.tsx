@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 
 type Property = {
   id: string
@@ -196,11 +197,7 @@ const addSeller = async (contact: Seller) => {
 const { data: userData } = await supabase.auth.getUser()
 if (!userData.user) return
 
-const { data: membership } = await supabase
-  .from('account_users')
-  .select('account_id')
-  .eq('user_id', userData.user.id)
-  .single()
+const membership = await getActiveMembership(supabase, userData.user.id)
 
 if (!membership) return
 

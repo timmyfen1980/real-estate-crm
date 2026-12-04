@@ -2,6 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import {
+  getActiveAccount,
+  getMemberships,
+  setActiveAccountId,
+} from '@/lib/currentAccount'
+import type { AccountMembership } from '@/lib/currentAccount'
 import ReaChat from '@/app/components/ReaChat'
 import GuidedTour from '@/app/components/GuidedTour'
 import LoginScan from '@/app/components/LoginScan'
@@ -50,6 +56,7 @@ const [userPhotoError, setUserPhotoError] = useState(false)
 
 const [accountId, setAccountId] = useState<string | null>(null)
 const [userRole, setUserRole] = useState<string | null>(null)
+const [memberships, setMemberships] = useState<AccountMembership[]>([])
 
 const [overdueCount, setOverdueCount] = useState(0)
 const [newLeadsCount, setNewLeadsCount] = useState(0)
@@ -100,11 +107,15 @@ if (profile?.agent_photo_url) {
   setUserPhotoUrl(profile.agent_photo_url)
 }
 
-      const { data: membership } = await supabase
-  .from('account_users')
-  .select('account_id, role')
-  .eq('user_id', user.id)
-  .single()
+      // Multi-account: a user can belong to several accounts — the
+      // ACTIVE one (stored preference, else the owned account, else
+      // the first membership) drives everything below. See
+      // lib/currentAccount.ts.
+      const memberships = await getMemberships(supabase, user.id)
+      setMemberships(memberships)
+      const activeAccountId = getActiveAccount(memberships, user.id)
+      const membership =
+        memberships.find((m) => m.account_id === activeAccountId) || null
 
       if (!membership) return
 
@@ -739,6 +750,30 @@ const handleLogout = async () => {
 
           {/* RIGHT — User Controls */}
         <div className="flex flex-col items-end gap-2 pl-10">
+
+  {/* ACCOUNT SWITCHER — shown only when the user belongs to more
+      than one account (e.g. Tim toggling between the FC Group
+      account and Joan Rogers'). Switching stores the choice
+      (localStorage + cookie, so session API routes follow) and
+      reloads, so every page resolves the new active account. */}
+  {memberships.length > 1 && (
+    <select
+      value={accountId || ''}
+      onChange={(e) => {
+        setActiveAccountId(e.target.value)
+        window.location.reload()
+      }}
+      className="text-sm border px-2 py-2 rounded-md bg-white hover:bg-gray-100 transition max-w-[11rem]"
+      title="Switch account"
+      aria-label="Switch account"
+    >
+      {memberships.map((m) => (
+        <option key={m.account_id} value={m.account_id}>
+          {m.account_name || 'Account'}
+        </option>
+      ))}
+    </select>
+  )}
 
   {/* USER AVATAR — links to Account */}
   <Link

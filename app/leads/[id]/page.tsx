@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { getActiveMembership } from '@/lib/currentAccount'
 import { useParams, useRouter } from 'next/navigation'
 type Lead = {
   id: string
@@ -44,11 +45,7 @@ export default function LeadDetailPage() {
       return
     }
 
-    const { data: membership } = await supabase
-      .from('account_users')
-      .select('account_id')
-      .eq('user_id', userData.user.id)
-      .single()
+    const membership = await getActiveMembership(supabase, userData.user.id)
 
     if (!membership) {
       router.push('/leads')
