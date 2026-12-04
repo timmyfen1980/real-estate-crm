@@ -420,7 +420,7 @@ setMessage('Changes saved successfully.')
 const renderHeroImageBlock = () => (
   <div>
     <p className="text-sm font-semibold mb-2">
-      Team Photo (Hero Image)
+      {accountId === PLATFORM_ACCOUNT_ID ? 'Team Photo (Hero Image)' : 'Hero Image (for newsletters and emails)'}
     </p>
 
     <p className="text-xs text-gray-500 mb-2">
@@ -660,7 +660,7 @@ const renderHeroImageBlock = () => (
   {/* LEFT: LABEL + UPLOAD */}
   <div className="w-1/2">
     <p className="text-sm font-semibold mb-4">
-      Team Photo (Hero Image)
+      {accountId === PLATFORM_ACCOUNT_ID ? 'Team Photo (Hero Image)' : 'Hero Image (for newsletters and emails)'}
     </p>
 
     <input
