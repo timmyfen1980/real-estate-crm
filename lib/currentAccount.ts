@@ -1,7 +1,9 @@
-// Multi-account support — a login can belong to more than one account
-// (Tim owns the FC Group account and is also a member of Joan Rogers'
-// account). The ACTIVE account is the one the dashboard shows and the
-// one session-auth API routes act on.
+// Multi-account support — a login can belong to more than one account,
+// and the platform admin can additionally step into ANY account without
+// holding a membership in it (Tim owns the platform's home account; he
+// is NOT a member of Joan Rogers' account, he enters it as admin). The
+// ACTIVE account is the one the dashboard shows and the one
+// session-auth API routes act on.
 //
 // Resolution order (pickActiveMembership):
 //   1. The stored preference — localStorage on the client, the
@@ -26,6 +28,105 @@ export interface AccountMembership {
   role: string;
   account_name: string | null;
   account_owner_user_id: string | null;
+}
+
+// The platform's home account. Its owner is the platform admin: the
+// switcher offers them every account on the platform, and their stored
+// preference may name an account they hold no membership in — the
+// resolver synthesizes an owner membership for it. Everyone else only
+// ever sees the accounts they belong to. (Same FC account id the
+// offers / training / contractor-hours modules pin to.)
+export const PLATFORM_ACCOUNT_ID = 'a540905b-7cd7-4dd6-bba0-162c07978bd6';
+
+export async function isPlatformAdmin(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  if (!userId) return false;
+  const { data } = await supabase
+    .from('accounts')
+    .select('owner_user_id')
+    .eq('id', PLATFORM_ACCOUNT_ID)
+    .maybeSingle();
+  return !!data && (data as any).owner_user_id === userId;
+}
+
+async function getAccountRow(
+  supabase: SupabaseClient,
+  accountId: string
+): Promise<{ id: string; name: string | null; owner_user_id: string | null } | null> {
+  const { data } = await supabase
+    .from('accounts')
+    .select('id, name, owner_user_id')
+    .eq('id', accountId)
+    .maybeSingle();
+  if (!data) return null;
+  return {
+    id: (data as any).id as string,
+    name: ((data as any).name as string) || null,
+    owner_user_id: ((data as any).owner_user_id as string) || null,
+  };
+}
+
+function synthesizeAdminMembership(account: {
+  id: string;
+  name: string | null;
+  owner_user_id: string | null;
+}): AccountMembership {
+  return {
+    account_id: account.id,
+    role: 'owner',
+    account_name: account.name,
+    account_owner_user_id: account.owner_user_id,
+  };
+}
+
+// Shared resolution behind getActiveMembership / resolveActiveMembership:
+// the normal pick first; when the stored preference names an account the
+// user is NOT a member of, a platform admin still lands there (synthesized
+// owner membership). A non-admin's foreign preference is ignored.
+async function resolveWithAdmin(
+  supabase: SupabaseClient,
+  userId: string,
+  preferredId?: string | null
+): Promise<AccountMembership | null> {
+  const memberships = await getMemberships(supabase, userId);
+  const picked = pickActiveMembership(memberships, userId, preferredId);
+  if (!preferredId || (picked && picked.account_id === preferredId)) {
+    return picked;
+  }
+  if (await isPlatformAdmin(supabase, userId)) {
+    const account = await getAccountRow(supabase, preferredId);
+    if (account) return synthesizeAdminMembership(account);
+  }
+  return picked;
+}
+
+// The accounts the switcher offers this user: their memberships — or,
+// for the platform admin, EVERY account (their own role where they hold
+// a membership, owner elsewhere).
+export async function getSwitchableAccounts(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<AccountMembership[]> {
+  const memberships = await getMemberships(supabase, userId);
+  if (!(await isPlatformAdmin(supabase, userId))) return memberships;
+  const { data: accounts } = await supabase
+    .from('accounts')
+    .select('id, name, owner_user_id')
+    .order('created_at', { ascending: true });
+  if (!accounts || accounts.length === 0) return memberships;
+  const byId = new Map<string, AccountMembership>();
+  memberships.forEach((m) => byId.set(m.account_id, m));
+  return (accounts as any[]).map(
+    (a) =>
+      byId.get(a.id as string) ||
+      synthesizeAdminMembership({
+        id: a.id as string,
+        name: (a.name as string) || null,
+        owner_user_id: (a.owner_user_id as string) || null,
+      })
+  );
 }
 
 // All of the user's memberships, oldest first, with each account's
@@ -141,10 +242,13 @@ export async function getActiveMembership(
   userId: string
 ): Promise<AccountMembership | null> {
   if (!userId) return null;
-  const memberships = await getMemberships(supabase, userId);
-  const activeId = getActiveAccount(memberships, userId);
-  if (!activeId) return null;
-  return memberships.find((m) => m.account_id === activeId) || null;
+  const active = await resolveWithAdmin(
+    supabase,
+    userId,
+    readStoredAccountId()
+  );
+  if (active) setActiveAccountId(active.account_id);
+  return active;
 }
 
 // Server: same resolution, with the preferred id supplied by the
@@ -155,6 +259,5 @@ export async function resolveActiveMembership(
   preferredId?: string | null
 ): Promise<AccountMembership | null> {
   if (!userId) return null;
-  const memberships = await getMemberships(supabase, userId);
-  return pickActiveMembership(memberships, userId, preferredId);
+  return resolveWithAdmin(supabase, userId, preferredId);
 }

@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import {
-  getActiveAccount,
-  getMemberships,
+  getActiveMembership,
+  getSwitchableAccounts,
   setActiveAccountId,
 } from '@/lib/currentAccount'
 import type { AccountMembership } from '@/lib/currentAccount'
@@ -107,15 +107,15 @@ if (profile?.agent_photo_url) {
   setUserPhotoUrl(profile.agent_photo_url)
 }
 
-      // Multi-account: a user can belong to several accounts — the
-      // ACTIVE one (stored preference, else the owned account, else
-      // the first membership) drives everything below. See
-      // lib/currentAccount.ts.
-      const memberships = await getMemberships(supabase, user.id)
-      setMemberships(memberships)
-      const activeAccountId = getActiveAccount(memberships, user.id)
-      const membership =
-        memberships.find((m) => m.account_id === activeAccountId) || null
+      // Multi-account: the ACTIVE account (stored preference, else
+      // the owned account, else the first membership) drives
+      // everything below. The platform admin (Tim) can also step into
+      // any account without holding a membership in it — the switcher
+      // list is every account for him, memberships-only for everyone
+      // else. See lib/currentAccount.ts.
+      const switchable = await getSwitchableAccounts(supabase, user.id)
+      setMemberships(switchable)
+      const membership = await getActiveMembership(supabase, user.id)
 
       if (!membership) return
 
@@ -751,11 +751,14 @@ const handleLogout = async () => {
           {/* RIGHT — User Controls */}
         <div className="flex flex-col items-end gap-2 pl-10">
 
-  {/* ACCOUNT SWITCHER — shown only when the user belongs to more
-      than one account (e.g. Tim toggling between the FC Group
-      account and Joan Rogers'). Switching stores the choice
-      (localStorage + cookie, so session API routes follow) and
-      reloads, so every page resolves the new active account. */}
+  {/* ACCOUNT SWITCHER — shown when there is more than one account
+      to switch between: for the platform admin that is every account
+      on the platform (he steps into client accounts like Joan
+      Rogers' as admin, holding no membership there); for everyone
+      else, only when they belong to more than one account.
+      Switching stores the choice (localStorage + cookie, so session
+      API routes follow) and reloads, so every page resolves the new
+      active account. */}
   {memberships.length > 1 && (
     <select
       value={accountId || ''}
