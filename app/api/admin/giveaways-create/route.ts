@@ -5,8 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
-
-const FC_ACCOUNT_ID = 'a540905b-7cd7-4dd6-bba0-162c07978bd6';
+import { resolveActiveMembership } from '@/lib/currentAccount';
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,6 +18,17 @@ export async function POST(req: NextRequest) {
     const { data: { user } } = await supabaseAuth.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
+    }
+
+    // New giveaways belong to the caller's ACTIVE account — never a
+    // pinned account.
+    const membership = await resolveActiveMembership(
+      supabaseAuth,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    );
+    if (!membership?.account_id) {
+      return NextResponse.json({ error: 'No account found.' }, { status: 403 });
     }
 
     const supabase = createClient(
@@ -36,7 +46,7 @@ export async function POST(req: NextRequest) {
     const { data, error } = await supabase
       .from('giveaways')
       .insert({
-        account_id: FC_ACCOUNT_ID,
+        account_id: membership.account_id,
         title,
         prize_name,
         description: description || null,
