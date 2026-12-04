@@ -64,6 +64,7 @@ const [userRole, setUserRole] = useState<string | null>(null)
 const [brandName, setBrandName] = useState<string>('')
 const [brandLogo, setBrandLogo] = useState<string | null>(null)
 const [brandHeadshot, setBrandHeadshot] = useState<string | null>(null)
+const [brandBrokerageLogo, setBrandBrokerageLogo] = useState<string | null>(null)
 const isPlatformAccount = accountId === PLATFORM_ACCOUNT_ID
 const [memberships, setMemberships] = useState<AccountMembership[]>([])
 
@@ -147,13 +148,14 @@ if (profile?.agent_photo_url) {
       // browser tab title) — from the account's own row.
       const { data: acct } = await supabase
         .from('accounts')
-        .select('name, team_name, logo_url, team_logo_url')
+        .select('name, team_name, logo_url, team_logo_url, brokerage_logo_url')
         .eq('id', membership.account_id)
         .single()
       if (acct) {
         setBrandName(acct.team_name || acct.name || '')
         setBrandLogo(acct.team_logo_url || acct.logo_url || null)
         setBrandHeadshot(acct.logo_url || null)
+        setBrandBrokerageLogo(acct.brokerage_logo_url || null)
         document.title = `${acct.team_name || acct.name || 'CRM'} · CRM`
       }
 
@@ -432,10 +434,23 @@ const handleLogout = async () => {
       {/* Sidebar */}
       <aside className="w-64 bg-white border-r flex flex-col">
         <div className="px-6 h-[72px] border-b flex items-center gap-3">
-  {!isPlatformAccount && brandHeadshot ? (
+  {!isPlatformAccount && brandBrokerageLogo ? (
     <>
-      {/* Solo accounts: headshot + name as real text — never the
-          text lockup image (it duplicates the name and truncates). */}
+      {/* Solo accounts: the brokerage (Hallmark) logo sits top-left —
+          never the name text-lockup image (it duplicated the name as
+          text beside it and truncated). The agent's headshot lives in
+          the header/production bar, not here. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={brandBrokerageLogo}
+        alt={brandName}
+        className="h-12 w-auto max-w-full shrink-0 object-contain"
+      />
+    </>
+  ) : !isPlatformAccount && brandHeadshot ? (
+    <>
+      {/* Fallback for a solo account with no brokerage logo on file:
+          headshot + name as real text, rendered once. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={brandHeadshot}
