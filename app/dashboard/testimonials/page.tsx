@@ -2,6 +2,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import { getActiveMembership } from '@/lib/currentAccount';
+import {
+  getTeamIdentity,
+  identityRecoLines,
+  websiteHost,
+  type TeamIdentity,
+} from '@/lib/teamIdentity';
 
 interface Testimonial {
   id: string;
@@ -35,16 +43,40 @@ const SOURCE_LABELS: Record<string, string> = {
   manual: 'Added by hand',
 };
 
-const LOGO_URL =
-  'https://zftihampsyucluajcnmo.supabase.co/storage/v1/object/public/account-assets/team-logo.png';
+// '#Fennessey Comeau Group' → '#FennesseyComeauGroup' style tag,
+// built from the account's own team name.
+function teamHashtag(teamName: string): string {
+  const tag = teamName
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join('');
+  return tag ? `#${tag}` : '';
+}
 
-function defaultCaption(t: Testimonial): string {
+function defaultCaption(t: Testimonial, identity: TeamIdentity | null): string {
   const short = t.body.length > 220 ? `${t.body.slice(0, 217).trim()}…` : t.body;
+  const phone = identity?.officePhone || '';
+  const talk = phone
+    ? `Thank you for trusting our team. Thinking of buying or selling in Durham Region? Let's talk — ${phone}.\n\n`
+    : 'Thank you for trusting our team. Thinking of buying or selling? Let\'s talk.\n\n';
+  const host = identity ? websiteHost(identity) : '';
+  const more = host ? `More reviews: ${host}/testimonials\n\n` : '';
+  const hashtags = [
+    '#Whitby',
+    '#Oshawa',
+    '#DurhamRegion',
+    '#RealEstate',
+    identity?.teamName ? teamHashtag(identity.teamName) : '',
+    '#ClientReview',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     `⭐⭐⭐⭐⭐\n“${short}”\n— ${t.author_name}${t.author_label ? `, ${t.author_label}` : ''}\n\n` +
-    'Thank you for trusting our team. Thinking of buying or selling in Durham Region? Let\'s talk — 905 668-3800.\n\n' +
-    'More reviews: thefcgroup.ca/testimonials\n\n' +
-    '#Whitby #Oshawa #DurhamRegion #RealEstate #FennesseyComeauGroup #ClientReview'
+    talk +
+    more +
+    hashtags
   );
 }
 
@@ -52,7 +84,11 @@ function defaultCaption(t: Testimonial): string {
 // 1080×1350 and returns a PNG data URL. Drawn in the browser so there is
 // nothing to install server-side; the logo is best-effort (if it cannot
 // load, the card still renders without it).
-async function renderQuoteCard(t: Testimonial): Promise<string> {
+async function renderQuoteCard(
+  t: Testimonial,
+  identity: TeamIdentity | null,
+  logoUrl: string | null
+): Promise<string> {
   const W = 1080;
   const H = 1350;
   const canvas = document.createElement('canvas');
@@ -65,15 +101,16 @@ async function renderQuoteCard(t: Testimonial): Promise<string> {
   ctx.fillStyle = RED;
   ctx.fillRect(0, 0, W, 14);
 
-  // Logo at the top (best effort — drawn first so the layout below is
-  // fixed whether or not it loads).
+  // Logo at the top (the account's own logo; best effort — drawn
+  // first so the layout below is fixed whether or not it loads).
   try {
+    if (!logoUrl) throw new Error('no logo for this account');
     const img = new Image();
     img.crossOrigin = 'anonymous';
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error('logo'));
-      img.src = LOGO_URL;
+      img.src = logoUrl;
     });
     const lh = 120;
     const lw = (img.width / img.height) * lh;
@@ -128,16 +165,47 @@ async function renderQuoteCard(t: Testimonial): Promise<string> {
   const who = t.author_label ? `${t.author_name} — ${t.author_label}` : t.author_name;
   ctx.fillText(who, W / 2, y + 70);
 
-  // Footer (slide footer standard)
+  // Footer (slide footer standard — the account's own identity)
+  const reco = identity
+    ? identityRecoLines(identity)
+    : { line1: '', line2: '' };
   ctx.font = '500 27px Arial, sans-serif';
   ctx.fillStyle = '#c9ced6';
-  ctx.fillText('Tim Fennessey, Broker · Aidan Comeau, Sales Representative', W / 2, H - 130);
-  ctx.fillText('RE/MAX HALLMARK FIRST GROUP REALTY LTD. · info@thefcgroup.ca · 905 668-3800', W / 2, H - 88);
+  if (reco.line1) ctx.fillText(reco.line1, W / 2, H - 130);
+  if (reco.line2) ctx.fillText(reco.line2, W / 2, H - 88);
 
   return canvas.toDataURL('image/png');
 }
 
 export default function TestimonialsPage() {
+  // The active account's own identity drives the graphic footer,
+  // the share caption and the review-page link — no other team's
+  // names, numbers or handles appear here.
+  const [identity, setIdentity] = useState<TeamIdentity | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) return;
+        const membership = await getActiveMembership(supabase, user.id);
+        if (!membership?.account_id) return;
+        setIdentity(await getTeamIdentity(supabase, membership.account_id));
+        const { data: acct } = await supabase
+          .from('accounts')
+          .select('team_logo_url, logo_url')
+          .eq('id', membership.account_id)
+          .single();
+        setLogoUrl(acct?.team_logo_url || acct?.logo_url || null);
+      } catch {
+        /* identity is best-effort */
+      }
+    })();
+  }, []);
+
   const [items, setItems] = useState<Testimonial[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -168,12 +236,12 @@ export default function TestimonialsPage() {
       return;
     }
     setShareId(t.id);
-    setShareCaption(defaultCaption(t));
+    setShareCaption(defaultCaption(t, identity));
     setShareImg(null);
     setCopied(false);
     setShareBusy(true);
     try {
-      setShareImg(await renderQuoteCard(t));
+      setShareImg(await renderQuoteCard(t, identity, logoUrl));
     } catch {
       setShareImg(null);
     }
@@ -386,9 +454,22 @@ export default function TestimonialsPage() {
                 {copied ? 'Copied ✓' : 'Copy caption'}
               </button>
               <p className="mt-3 text-xs leading-5 text-gray-500">
-                Post it on <strong>@fennesseycomeaugroup</strong>: download the graphic, paste the
-                caption, and add the Collab invites for @timfennesseyrealestate and
-                @aidancomeaurealestate in the Instagram app (invites can only be added in the app).
+                {identity?.instagramHandle ? (
+                  <>
+                    Post it on <strong>@{identity.instagramHandle}</strong>: download the graphic, paste the
+                    caption
+                    {identity.instagramCollabs.length > 0 && (
+                      <>
+                        , and add the Collab invites for{' '}
+                        {identity.instagramCollabs.map((h) => `@${h}`).join(' and ')}{' '}
+                        in the Instagram app (invites can only be added in the app)
+                      </>
+                    )}
+                    .
+                  </>
+                ) : (
+                  'Post it on your team\'s Instagram account: download the graphic and paste the caption.'
+                )}
               </p>
             </div>
           </div>
@@ -402,9 +483,13 @@ export default function TestimonialsPage() {
       <h1 className="text-2xl font-bold" style={{ color: NAVY }}>Testimonials</h1>
       <p className="mt-2 text-sm leading-6 text-gray-600">
         Every client review lives here. Clients leave one review on{' '}
-        <a className="underline" href="https://www.thefcgroup.ca/testimonials" target="_blank" rel="noreferrer">
-          thefcgroup.ca/testimonials
-        </a>{' '}
+        {identity?.websiteUrl ? (
+          <a className="underline" href={`${identity.websiteUrl}/testimonials`} target="_blank" rel="noreferrer">
+            {websiteHost(identity)}/testimonials
+          </a>
+        ) : (
+          'your website'
+        )}{' '}
         — it arrives as <strong>Pending</strong>, and shows on the website once you approve it.
         You can also add reviews by hand (for example, one a client posted on Google) and hide or
         delete any of them at any time.

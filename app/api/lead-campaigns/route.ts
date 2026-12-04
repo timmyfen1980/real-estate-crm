@@ -28,6 +28,7 @@ import {
   CAMPAIGN_STATUSES,
   CAMPAIGN_SELECT,
   CAPTURE_URLS,
+  captureUrlFor,
   IDEA_SELECT,
   isUuid,
   publicErrorMessage,
@@ -231,7 +232,17 @@ export async function POST(req: NextRequest) {
       n += 1;
     }
 
-    const captureUrl = CAPTURE_URLS[captureType];
+    // Capture link: the campaign's own URL if one was supplied,
+    // else the built-in page — which only the FC account may use.
+    // Other accounts get no capture link (null) rather than a link
+    // onto the FC website.
+    const captureUrl = captureUrlFor(
+      ctx.accountId,
+      captureType,
+      typeof body.capture_url === 'string' && body.capture_url.trim()
+        ? body.capture_url.trim()
+        : null
+    );
     const { data, error } = await supabase
       .from('lead_campaigns')
       .insert({
@@ -242,7 +253,7 @@ export async function POST(req: NextRequest) {
         channel: 'social',
         capture_type: captureType,
         capture_url: captureUrl,
-        tracked_url: `${captureUrl}?c=${slug}`,
+        tracked_url: captureUrl ? `${captureUrl}?c=${slug}` : null,
         caption,
         budget_amount: budgetAmount,
         budget_days: budgetDays,

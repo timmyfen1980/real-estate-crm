@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FCGroupCRM",
-  description: "Fennessey Comeau Group CRM",
+  title: "CRM",
+  description: "Client & deal management CRM",
 };
 
 export default function RootLayout({

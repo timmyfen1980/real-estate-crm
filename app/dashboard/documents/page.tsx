@@ -1,7 +1,12 @@
 // /dashboard/documents — Team document library, served from Supabase storage
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import {
+  PLATFORM_ACCOUNT_ID,
+  getActiveMembership,
+} from '@/lib/currentAccount';
 
 interface TeamDoc {
   name: string;
@@ -63,6 +68,13 @@ const FOLDERS = [
   { id: 'renter', title: 'Renter File', description: 'Tenant representation, lease listing agreement, FINTRAC forms', docs: RENTER_DOCS },
 ];
 
+// FC-branded presentation PDFs — they belong to the FC account only
+// and are hidden from every other account's library.
+const FC_ONLY_DOC_PATHS = new Set([
+  'team-docs/buyer/Fennessey Comeau Group - Buyer Information Package.pdf',
+  'team-docs/seller/Fennessey Comeau Group - Selling Is What We Do.pdf',
+]);
+
 function fileIcon(name: string): string {
   if (name.endsWith('.pdf')) return '📄';
   if (name.endsWith('.docx')) return '📝';
@@ -90,7 +102,30 @@ async function openDoc(doc: TeamDoc, mode: 'preview' | 'download'): Promise<void
 export default function DocumentsPage() {
   const [activeFolder, setActiveFolder] = useState('buyer');
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const folder = FOLDERS.find((f) => f.id === activeFolder)!;
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) return;
+        const membership = await getActiveMembership(supabase, user.id);
+        setIsPlatformAccount(membership?.account_id === PLATFORM_ACCOUNT_ID);
+      } catch {
+        /* leave FC-only docs hidden */
+      }
+    })();
+  }, []);
+
+  const folders = FOLDERS.map((f) => ({
+    ...f,
+    docs: isPlatformAccount
+      ? f.docs
+      : f.docs.filter((d) => !FC_ONLY_DOC_PATHS.has(d.path)),
+  }));
+  const folder = folders.find((f) => f.id === activeFolder)!;
 
   const handle = async (doc: TeamDoc, mode: 'preview' | 'download') => {
     const key = `${mode}:${doc.path}`;
@@ -152,7 +187,7 @@ export default function DocumentsPage() {
       </p>
 
       <div className="flex gap-2 mb-6">
-        {FOLDERS.map((f) => (
+        {folders.map((f) => (
           <button
             key={f.id}
             onClick={() => setActiveFolder(f.id)}

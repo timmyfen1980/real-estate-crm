@@ -23,7 +23,10 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { resolveActiveMembership } from '@/lib/currentAccount';
+import {
+  PLATFORM_ACCOUNT_ID,
+  resolveActiveMembership,
+} from '@/lib/currentAccount';
 
 export const CAPTURE_URLS: Record<string, string> = {
   valuation: 'https://www.thefcgroup.ca/valuation',
@@ -31,6 +34,21 @@ export const CAPTURE_URLS: Record<string, string> = {
   giveaway: 'https://www.thefcgroup.ca/giveaway',
   qualify: 'https://www.thefcgroup.ca/qualify',
 };
+
+// The built-in capture pages live on the FC Group's own website, so
+// the defaults belong to the FC account only. Any other account must
+// supply its own capture_url per campaign; without one the campaign
+// has no capture link at all (null) — never a link onto another
+// team's website.
+export function captureUrlFor(
+  accountId: string,
+  captureType: string,
+  storedUrl?: string | null
+): string | null {
+  if (storedUrl) return storedUrl;
+  if (accountId !== PLATFORM_ACCOUNT_ID) return null;
+  return CAPTURE_URLS[captureType] || null;
+}
 
 export const CAMPAIGN_GOALS = ['sellers', 'buyers', 'area', 'general'] as const;
 export const CAMPAIGN_STATUSES = ['active', 'paused', 'ended'] as const;

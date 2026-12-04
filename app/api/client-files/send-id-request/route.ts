@@ -17,7 +17,7 @@ import { cookies } from 'next/headers';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { buildEmailTemplate } from '@/lib/emailTemplates';
-import { resolveActiveMembership } from '@/lib/currentAccount';
+import { PLATFORM_ACCOUNT_ID } from '@/lib/currentAccount';
 
 function serviceClient() {
   return createClient(
@@ -101,8 +101,8 @@ export async function POST(req: NextRequest) {
     const link = `${website}/client/${token}`;
 
     // Sender identity + branding for the standard template — the
-    // signed-in team member's profile and the account's logos, with
-    // team defaults if a lookup comes back empty.
+    // signed-in team member's profile and the FILE's account (the
+    // file's account is authoritative, not the caller's active one).
     let profile: any = null;
     let account: any = null;
     try {
@@ -112,22 +112,39 @@ export async function POST(req: NextRequest) {
         .eq('id', user.id)
         .single();
       profile = data || null;
-      const membership = await resolveActiveMembership(
-        supabase,
-        user.id,
-        cookieStore.get('fc_active_account_id')?.value
-      );
-      if (membership?.account_id) {
-        const { data: acct } = await supabase
-          .from('accounts')
-          .select('team_logo_url, brokerage_logo_url, brokerage_name')
-          .eq('id', membership.account_id)
-          .single();
-        account = acct || null;
-      }
+      const { data: acct } = await supabase
+        .from('accounts')
+        .select(
+          'team_name, name, team_logo_url, brokerage_logo_url, brokerage_name, email_header_image_url, office_phone, phone'
+        )
+        .eq('id', file.account_id)
+        .single();
+      account = acct || null;
     } catch {
       // Branding is best-effort; the send itself matters.
     }
+
+    // From: the file account's default sender row wins; the FC
+    // fallback belongs to the FC account only; any other account
+    // without a sender row is not configured to send.
+    const { data: senderRow } = await supabase
+      .from('email_addresses')
+      .select('*')
+      .eq('account_id', file.account_id)
+      .eq('is_default', true)
+      .maybeSingle();
+    const fromEmail = senderRow
+      ? `${senderRow.name} <${senderRow.email}>`
+      : file.account_id === PLATFORM_ACCOUNT_ID
+        ? 'The FC Group <info@thefcgroup.ca>'
+        : null;
+    if (!fromEmail) {
+      return NextResponse.json(
+        { ok: false, error: 'Sending is not configured for this account' },
+        { status: 400 }
+      );
+    }
+    const isPlatformFile = file.account_id === PLATFORM_ACCOUNT_ID;
 
     const firstName =
       String(contact?.first_name || '').trim() ||
@@ -140,24 +157,31 @@ export async function POST(req: NextRequest) {
         '<p>We need a clear photo of your government-issued photo ID (driver&rsquo;s licence or passport) for your file.</p>' +
         '<p>Tap the button below to open your secure client page, then upload it under <strong>Government photo ID</strong> — a clear photo from your phone is fine.</p>',
       firstName,
-      agentName: profile?.full_name || 'Fennessey Comeau Group',
+      agentName:
+        profile?.full_name || account?.team_name || account?.name || '',
       agentEmail: user.email,
-      agentPhone: profile?.phone || '905 493-7355',
+      agentPhone:
+        profile?.phone ||
+        (isPlatformFile
+          ? '905 493-7355'
+          : account?.office_phone || account?.phone || ''),
       agentPhoto: profile?.agent_photo_url || '',
       teamLogo: account?.team_logo_url || '',
       brokerageLogo: account?.brokerage_logo_url || '',
-      brokerageName: account?.brokerage_name || 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
+      brokerageName:
+        account?.brokerage_name ||
+        (isPlatformFile ? 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.' : ''),
       unsubscribeLink: file.crm_contact_id
         ? `${site}/api/unsubscribe?contact_id=${file.crm_contact_id}`
         : site,
       ctaLink: link,
       ctaText: 'Upload your photo ID',
-      emailHeaderImage: `${site}/api/email-hero`,
+      emailHeaderImage: account?.email_header_image_url || undefined,
     });
 
     const resend = new Resend(process.env.RESEND_API_KEY);
     const sent: any = await resend.emails.send({
-      from: 'The FC Group <info@thefcgroup.ca>',
+      from: fromEmail,
       to,
       subject,
       html,

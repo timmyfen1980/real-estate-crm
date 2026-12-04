@@ -2,6 +2,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import {
+  PLATFORM_ACCOUNT_ID,
+  getActiveMembership,
+} from '@/lib/currentAccount';
 
 interface Giveaway {
   id: string;
@@ -16,6 +21,7 @@ interface Giveaway {
 }
 
 export default function GiveawayManagerPage() {
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false);
   const [giveaways, setGiveaways] = useState<Giveaway[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -50,6 +56,18 @@ export default function GiveawayManagerPage() {
 
   useEffect(() => {
     fetchGiveaways();
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) return;
+        const membership = await getActiveMembership(supabase, user.id);
+        setIsPlatformAccount(membership?.account_id === PLATFORM_ACCOUNT_ID);
+      } catch {
+        /* leave the FC link hidden */
+      }
+    })();
   }, []);
 
   function openNewForm() {
@@ -188,10 +206,15 @@ export default function GiveawayManagerPage() {
         <div>
           <h1 style={{ fontSize: '28px', fontWeight: 800, margin: 0 }}>🎁 Giveaways</h1>
           <p style={{ color: '#6b7280', margin: '4px 0 0' }}>
-            Create prize draws. The active one shows on{' '}
-            <a href="https://www.thefcgroup.ca/giveaway" target="_blank" rel="noopener noreferrer" style={{ color: '#d22630', fontWeight: 600 }}>
-              thefcgroup.ca/giveaway ↗
-            </a>
+            Create prize draws.
+            {isPlatformAccount && (
+              <>
+                {' '}The active one shows on{' '}
+                <a href="https://www.thefcgroup.ca/giveaway" target="_blank" rel="noopener noreferrer" style={{ color: '#d22630', fontWeight: 600 }}>
+                  thefcgroup.ca/giveaway ↗
+                </a>
+              </>
+            )}
           </p>
         </div>
         <button

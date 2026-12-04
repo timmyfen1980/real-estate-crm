@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { cookies } from 'next/headers'
-import { resolveActiveMembership } from '@/lib/currentAccount'
+import {
+  PLATFORM_ACCOUNT_ID,
+  resolveActiveMembership,
+} from '@/lib/currentAccount'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
@@ -44,6 +47,37 @@ export async function POST(req: Request) {
     if (!membership?.account_id) {
       return NextResponse.json(
         { error: 'No account found' },
+        { status: 400 }
+      )
+    }
+
+    // 📨 Sender + hero come from the ACTIVE account itself: its
+    // default email_addresses row is the From; its own
+    // email_header_image_url is the hero. The FC fallback belongs to
+    // the FC account only — any other account without a sender row
+    // is not configured to send.
+    const { data: account } = await supabase
+      .from('accounts')
+      .select('email_header_image_url')
+      .eq('id', membership.account_id)
+      .single()
+
+    const { data: sender } = await supabase
+      .from('email_addresses')
+      .select('*')
+      .eq('account_id', membership.account_id)
+      .eq('is_default', true)
+      .single()
+
+    const fromEmail = sender
+      ? `${sender.name} <${sender.email}>`
+      : membership.account_id === PLATFORM_ACCOUNT_ID
+        ? 'The FC Group <info@thefcgroup.ca>'
+        : null
+
+    if (!fromEmail) {
+      return NextResponse.json(
+        { error: 'Sending is not configured for this account' },
         { status: 400 }
       )
     }
@@ -96,12 +130,14 @@ export async function POST(req: Request) {
           continue
         }
 
-        // Prepend the team hero header banner
-        const heroUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/api/email-hero`
-        const htmlWithHero = `<img src="${heroUrl}" alt="The FC Group" style="width:100%;max-width:600px;height:auto;display:block;margin:0 auto;" />${body_html}`
+        // Prepend the account's own hero header banner (none when
+        // the account has no header image set)
+        const htmlWithHero = account?.email_header_image_url
+          ? `<img src="${account.email_header_image_url}" alt="" style="width:100%;max-width:600px;height:auto;display:block;margin:0 auto;" />${body_html}`
+          : body_html
 
         const response = await resend.emails.send({
-          from: 'The FC Group <info@thefcgroup.ca>',
+          from: fromEmail,
           to: contact.email,
           subject,
           html: htmlWithHero,

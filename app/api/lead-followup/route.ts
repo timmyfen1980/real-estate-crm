@@ -29,10 +29,10 @@ import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendFollowupEmail } from '@/lib/outlookSend';
 import { properName } from '@/lib/nameCase';
-import { resolveActiveMembership } from '@/lib/currentAccount';
-
-const TEAM_PHONE = '905 493-7355';
-const BROKERAGE = 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.';
+import {
+  PLATFORM_ACCOUNT_ID,
+  resolveActiveMembership,
+} from '@/lib/currentAccount';
 
 async function requireUser() {
   const cookieStore = await cookies();
@@ -83,32 +83,35 @@ function torontoTodayPlus(days: number): string {
   ).padStart(2, '0')}`;
 }
 
-// Known team identities for the signature block. Anyone else falls back
-// to the team identity (info@, no photo).
-function agentIdentity(fullName: string | null, accountId: string) {
-  const first = (fullName || '').trim().split(/\s+/)[0]?.toLowerCase() || '';
-  const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${accountId}/agents`;
-  if (first === 'tim') {
-    return {
-      name: fullName as string,
-      email: 'tim@thefcgroup.ca',
-      photo: `${storageBase}/tim-headshot.jpg`,
-    };
-  }
-  if (first === 'aidan') {
-    return {
-      name: fullName as string,
-      email: 'aidan@thefcgroup.ca',
-      photo: `${storageBase}/aidan-headshot.jpg`,
-    };
-  }
-  if (first === 'beth') {
-    return { name: fullName as string, email: 'beth@thefcgroup.ca', photo: null as string | null };
-  }
+// Signature identity: the sender's own profile in the lead's
+// account. Anything the profile lacks falls back to the ACCOUNT's
+// own fields — never to another team's hardcoded identity.
+function agentIdentity(
+  profile: {
+    full_name: string | null;
+    email: string | null;
+    phone: string | null;
+    agent_photo_url: string | null;
+  } | null,
+  account: {
+    team_name?: string | null;
+    name?: string | null;
+    info_email?: string | null;
+    email?: string | null;
+    office_phone?: string | null;
+    phone?: string | null;
+    brokerage_name?: string | null;
+  } | null
+) {
   return {
-    name: fullName || 'Fennessey Comeau Group',
-    email: 'info@thefcgroup.ca',
-    photo: null as string | null,
+    name:
+      profile?.full_name || account?.team_name || account?.name || '',
+    email:
+      profile?.email || account?.info_email || account?.email || '',
+    photo: profile?.agent_photo_url || null,
+    phone:
+      profile?.phone || account?.office_phone || account?.phone || '',
+    brokerage: account?.brokerage_name || '',
   };
 }
 
@@ -117,7 +120,13 @@ function buildHtml(opts: {
   skipGreeting?: boolean;
   bodyText: string;
   heroUrl: string | null;
-  agent: { name: string; email: string; photo: string | null };
+  agent: {
+    name: string;
+    email: string;
+    photo: string | null;
+    phone: string;
+    brokerage: string;
+  };
 }): string {
   const paragraphs = opts.bodyText
     .split(/\n\s*\n/)
@@ -161,8 +170,8 @@ function buildHtml(opts: {
           <td valign="middle" style="font-size:15px; line-height:1.5; color:#111111;">
             <div style="font-weight:700; font-size:16px;">${escapeHtml(opts.agent.name)}</div>
             <div>${escapeHtml(opts.agent.email)}</div>
-            <div>${TEAM_PHONE}</div>
-            <div style="margin-top:4px; color:#555555;">${BROKERAGE}</div>
+            ${opts.agent.phone ? `<div>${escapeHtml(opts.agent.phone)}</div>` : ''}
+            ${opts.agent.brokerage ? `<div style="margin-top:4px; color:#555555;">${escapeHtml(opts.agent.brokerage)}</div>` : ''}
           </td>
         </tr>
       </table>
@@ -231,22 +240,47 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { data: account } = await supabase
+      .from('accounts')
+      .select(
+        'email_header_image_url, team_name, name, info_email, email, office_phone, phone, brokerage_name'
+      )
+      .eq('id', accountId)
+      .maybeSingle();
+
     // Signature identity: the lead's assigned agent, else the sender.
     const agentUserId = lead.assigned_user_id || user.id;
     const { data: agentProfile } = await supabase
       .from('profiles')
-      .select('full_name')
+      .select('full_name, email, phone, agent_photo_url')
       .eq('id', agentUserId)
       .maybeSingle();
-    const agent = agentIdentity(agentProfile?.full_name || null, accountId);
+    const agent = agentIdentity(agentProfile || null, account);
 
-    const { data: account } = await supabase
-      .from('accounts')
-      .select('email_header_image_url')
-      .eq('id', accountId)
+    // Hero: the account's own header image, else NO hero — never
+    // another account's hero route.
+    const heroUrl = account?.email_header_image_url || null;
+
+    // Resend fallback From: the account's default sender row wins;
+    // the FC address is the FC account's fallback only. Any other
+    // account without a sender row is not configured to send.
+    const { data: senderRow } = await supabase
+      .from('email_addresses')
+      .select('*')
+      .eq('account_id', accountId)
+      .eq('is_default', true)
       .maybeSingle();
-    const heroUrl =
-      account?.email_header_image_url || 'https://crm.thefcgroup.ca/api/email-hero';
+    const fallbackFrom = senderRow
+      ? `${senderRow.name} <${senderRow.email}>`
+      : accountId === PLATFORM_ACCOUNT_ID
+        ? `${agent.name} <info@thefcgroup.ca>`
+        : null;
+    if (!fallbackFrom) {
+      return NextResponse.json(
+        { error: 'Sending is not configured for this account' },
+        { status: 400 }
+      );
+    }
 
     // If the draft already opens with its own greeting (the market
     // update template includes "Hi <name>," in the editable body so
@@ -264,9 +298,12 @@ export async function POST(req: NextRequest) {
     // Sender of record: the lead's assigned user (the helper falls
     // back to the account owner when the lead is unassigned, and to
     // Resend when that user has no usable Outlook connection).
+    const signatureText = [agent.name, agent.email, agent.phone, agent.brokerage]
+      .filter(Boolean)
+      .join('\n');
     let resendId: string | null = null;
     let sentChannel: 'outlook' | 'resend' = 'resend';
-    let sentFrom = `${agent.name} <info@thefcgroup.ca>`;
+    let sentFrom = fallbackFrom;
     try {
       const result = await sendFollowupEmail({
         supabase,
@@ -276,9 +313,9 @@ export async function POST(req: NextRequest) {
         subject,
         html,
         text: bodyHasGreeting
-          ? `${bodyText}\n\n${agent.name}\n${agent.email}\n${TEAM_PHONE}\n${BROKERAGE}`
-          : `Hi ${displayFirstName},\n\n${bodyText}\n\n${agent.name}\n${agent.email}\n${TEAM_PHONE}\n${BROKERAGE}`,
-        fallbackFrom: `${agent.name} <info@thefcgroup.ca>`,
+          ? `${bodyText}\n\n${signatureText}`
+          : `Hi ${displayFirstName},\n\n${bodyText}\n\n${signatureText}`,
+        fallbackFrom,
         fallbackReplyTo: agent.email,
       });
       if (result.error) {

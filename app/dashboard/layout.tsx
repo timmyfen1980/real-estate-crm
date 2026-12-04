@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import {
+  PLATFORM_ACCOUNT_ID,
   getActiveMembership,
   getSwitchableAccounts,
   setActiveAccountId,
@@ -56,6 +57,12 @@ const [userPhotoError, setUserPhotoError] = useState(false)
 
 const [accountId, setAccountId] = useState<string | null>(null)
 const [userRole, setUserRole] = useState<string | null>(null)
+// Active account's own branding — every account renders from its own
+// accounts row; a missing logo/name renders neutral, never another
+// account's brand.
+const [brandName, setBrandName] = useState<string>('')
+const [brandLogo, setBrandLogo] = useState<string | null>(null)
+const isPlatformAccount = accountId === PLATFORM_ACCOUNT_ID
 const [memberships, setMemberships] = useState<AccountMembership[]>([])
 
 const [overdueCount, setOverdueCount] = useState(0)
@@ -121,6 +128,19 @@ if (profile?.agent_photo_url) {
 
       setAccountId(membership.account_id)
 setUserRole(membership.role)
+
+      // 🔹 Active account branding (sidebar header, production bar,
+      // browser tab title) — from the account's own row.
+      const { data: acct } = await supabase
+        .from('accounts')
+        .select('name, team_name, logo_url, team_logo_url')
+        .eq('id', membership.account_id)
+        .single()
+      if (acct) {
+        setBrandName(acct.team_name || acct.name || '')
+        setBrandLogo(acct.team_logo_url || acct.logo_url || null)
+        document.title = `${acct.team_name || acct.name || 'CRM'} · CRM`
+      }
 
       // 🔹 Load production snapshot (YTD Closed)
       const currentYear = new Date().getFullYear()
@@ -385,13 +405,17 @@ const handleLogout = async () => {
       {/* Sidebar */}
       <aside className="w-64 bg-white border-r flex flex-col">
         <div className="px-6 h-[72px] border-b flex items-center gap-3">
-  {/* eslint-disable-next-line @next/next/no-img-element */}
-  <img
-    src="https://www.thefcgroup.ca/images/team-logo.png"
-    alt="Fennessey Comeau Group"
-    className="h-12 w-auto shrink-0"
-  />
-  <span className="text-sm font-bold leading-tight text-[#0f2a44]">Fennessey Comeau Group</span>
+  {brandLogo && (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={brandLogo}
+        alt={brandName}
+        className="h-12 w-auto shrink-0"
+      />
+    </>
+  )}
+  <span className="text-sm font-bold leading-tight text-[#0f2a44]">{brandName}</span>
 </div>
 
         <nav className="px-4 py-6 space-y-1">
@@ -567,14 +591,16 @@ const handleLogout = async () => {
             </span>
           </Link>
 
-          <Link href="/dashboard/send-tenant-link" className={navItemClass('/dashboard/send-tenant-link')}>
-            <span className="flex items-center gap-3">
-              <Link2 className={iconClass} />
-              <span>Send Tenant Link</span>
-            </span>
-          </Link>
+          {isPlatformAccount && (
+            <Link href="/dashboard/send-tenant-link" className={navItemClass('/dashboard/send-tenant-link')}>
+              <span className="flex items-center gap-3">
+                <Link2 className={iconClass} />
+                <span>Send Tenant Link</span>
+              </span>
+            </Link>
+          )}
 
-          {(userRole === 'owner' || userEmail === 'beth@thefcgroup.ca') && (
+          {isPlatformAccount && (userRole === 'owner' || userEmail === 'beth@thefcgroup.ca') && (
             <Link href="/dashboard/beth-hours" className={navItemClass('/dashboard/beth-hours')}>
               <span className="flex items-center gap-3">
                 <Clock className={iconClass} />
@@ -583,7 +609,7 @@ const handleLogout = async () => {
             </Link>
           )}
 
-          {(userRole === 'owner' || userEmail === 'beth@thefcgroup.ca') && (
+          {isPlatformAccount && (userRole === 'owner' || userEmail === 'beth@thefcgroup.ca') && (
             <Link href="/dashboard/beth-training" className={navItemClass('/dashboard/beth-training')}>
               <span className="flex items-center gap-3">
                 <GraduationCap className={iconClass} />
@@ -716,12 +742,16 @@ const handleLogout = async () => {
     className="flex items-center gap-2 min-w-0"
     title="Team Year to Date Closed Production"
   >
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img
-      src="https://www.thefcgroup.ca/images/team-logo.png"
-      alt="Fennessey Comeau Group"
-      className="h-7 w-auto shrink-0"
-    />
+    {brandLogo && (
+      <>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={brandLogo}
+          alt={brandName}
+          className="h-7 w-auto shrink-0"
+        />
+      </>
+    )}
     <span className="font-semibold tracking-wide uppercase text-gray-500">Team Production</span>
   </div>
 
@@ -820,8 +850,8 @@ const handleLogout = async () => {
 </main>
 
       </div>
-      <ReaChat />
-      <GuidedTour />
+      {isPlatformAccount && <ReaChat />}
+      {isPlatformAccount && <GuidedTour />}
       <LoginScan />
     </div>
   )

@@ -7,9 +7,14 @@
 // hands the module to the Rea chat (bottom-right) via a
 // 'rea-chat:ask' window event, and Rea walks it one step at a time.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { supabase } from '@/lib/supabaseClient'
+import {
+  PLATFORM_ACCOUNT_ID,
+  getActiveMembership,
+} from '@/lib/currentAccount'
 import {
   ArrowRight,
   BookOpen,
@@ -148,6 +153,24 @@ function ModuleCard({
 export default function HelpPage() {
   const router = useRouter()
   const [query, setQuery] = useState('')
+  // The team overlay is the FC Group's own rules — it renders only
+  // inside the FC account. Every other account gets the core guide.
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false)
+
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser()
+        if (!user) return
+        const membership = await getActiveMembership(supabase, user.id)
+        setIsPlatformAccount(membership?.account_id === PLATFORM_ACCOUNT_ID)
+      } catch {
+        /* leave the overlay hidden */
+      }
+    })()
+  }, [])
 
   // Hand control to GuidedTour (mounted in the dashboard layout):
   // persist the tour state, let it know to (re)start at step 1,
@@ -314,22 +337,26 @@ export default function HelpPage() {
         )}
       </div>
 
-      {/* Team overlay */}
-      <h2 className="text-lg font-bold mb-1" style={{ color: NAVY }}>
-        Our team&apos;s rules
-      </h2>
-      <p className="text-sm text-gray-500 mb-3">
-        {TEAM_OVERLAY.team}. {TEAM_OVERLAY.intro}
-      </p>
-      <div className="bg-white border rounded-xl shadow-sm p-5 mb-10">
-        <ul className="space-y-3">
-          {TEAM_OVERLAY.rules.map((r) => (
-            <li key={r.title} className="text-sm text-gray-700 leading-relaxed">
-              <strong style={{ color: NAVY }}>{r.title}.</strong> {r.text}
-            </li>
-          ))}
-        </ul>
-      </div>
+      {/* Team overlay — FC account only */}
+      {isPlatformAccount && (
+        <>
+          <h2 className="text-lg font-bold mb-1" style={{ color: NAVY }}>
+            Our team&apos;s rules
+          </h2>
+          <p className="text-sm text-gray-500 mb-3">
+            {TEAM_OVERLAY.team}. {TEAM_OVERLAY.intro}
+          </p>
+          <div className="bg-white border rounded-xl shadow-sm p-5 mb-10">
+            <ul className="space-y-3">
+              {TEAM_OVERLAY.rules.map((r) => (
+                <li key={r.title} className="text-sm text-gray-700 leading-relaxed">
+                  <strong style={{ color: NAVY }}>{r.title}.</strong> {r.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
 
       {/* What's New */}
       <h2 className="text-lg font-bold mb-3 flex items-center gap-2" style={{ color: NAVY }}>

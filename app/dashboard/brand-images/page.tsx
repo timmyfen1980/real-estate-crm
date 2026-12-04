@@ -1,6 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import {
+  PLATFORM_ACCOUNT_ID,
+  getActiveMembership,
+} from '@/lib/currentAccount';
 
 interface Member {
   id: string;
@@ -65,8 +70,20 @@ async function postUpload(imageId: string, blob: Blob) {
   return data || {};
 }
 
-const TEMPLATE_BASE =
-  'https://zftihampsyucluajcnmo.supabase.co/storage/v1/object/public/account-assets/brand/social-templates';
+const STORAGE_PUBLIC =
+  'https://zftihampsyucluajcnmo.supabase.co/storage/v1/object/public/account-assets';
+
+// Template masters are account-scoped: the FC account's masters
+// predate per-account storage folders and live in the shared brand/
+// folder, so the FC account keeps reading them there; every other
+// account reads templates from its OWN folder (missing files hide
+// their card — see the img onError below).
+function templateBaseFor(accountId: string | null): string {
+  if (!accountId || accountId === PLATFORM_ACCOUNT_ID) {
+    return `${STORAGE_PUBLIC}/brand/social-templates`;
+  }
+  return `${STORAGE_PUBLIC}/${accountId}/brand/social-templates`;
+}
 
 interface SocialTemplate {
   name: string;
@@ -95,9 +112,34 @@ const SOCIAL_TEMPLATES: SocialTemplate[] = [
 export default function BrandImagesPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [membersError, setMembersError] = useState('');
-  const [heroUrl, setHeroUrl] = useState('/api/email-hero');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [heroUrl, setHeroUrl] = useState('');
   const [uploading, setUploading] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+
+  // The hero preview is the ACTIVE account's own header image —
+  // never the FC account's hero route.
+  useEffect(() => {
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) return;
+        const membership = await getActiveMembership(supabase, user.id);
+        if (!membership?.account_id) return;
+        setAccountId(membership.account_id);
+        const { data: acct } = await supabase
+          .from('accounts')
+          .select('email_header_image_url')
+          .eq('id', membership.account_id)
+          .single();
+        setHeroUrl(acct?.email_header_image_url || '');
+      } catch {
+        /* hero preview is best-effort */
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -119,7 +161,13 @@ export default function BrandImagesPage() {
       const blob = await resizeForUpload(file, kind);
       const data = await postUpload(id, blob);
       if (id === 'hero') {
-        setHeroUrl('/api/email-hero?v=' + Date.now());
+        // The upload route stores the hero in the ACTIVE account's
+        // own folder — preview it from there.
+        if (accountId) {
+          setHeroUrl(
+            `${STORAGE_PUBLIC}/${accountId}/brand/email-hero.jpg?v=${Date.now()}`
+          );
+        }
         setMessage('Email hero updated successfully!');
       } else {
         const fresh = (data.agent_photo_url || '') + '?v=' + Date.now();
@@ -176,7 +224,11 @@ export default function BrandImagesPage() {
             </label>
           </div>
           <div className="bg-gray-50 rounded-lg p-4 flex items-center justify-center min-h-[120px]">
-            <img src={heroUrl} alt="Email Hero" className="max-w-full h-auto rounded" style={{ maxHeight: '120px' }} />
+            {heroUrl ? (
+              <img src={heroUrl} alt="Email Hero" className="max-w-full h-auto rounded" style={{ maxHeight: '120px' }} />
+            ) : (
+              <p className="text-gray-400 text-sm">No email hero yet — add one here and it will top this account&apos;s emails.</p>
+            )}
           </div>
         </div>
 
@@ -229,17 +281,25 @@ export default function BrandImagesPage() {
           position, team placement and footer never do, so every post looks like ours.
         </p>
         <p className="text-gray-500 text-xs mb-5">
-          Rea builds posts from these templates. Samples below use 8 Calais Street.
+          {accountId === PLATFORM_ACCOUNT_ID
+            ? 'Rea builds posts from these templates. Samples below use 8 Calais Street. '
+            : ''}
           All templates are 1080×1350 (Instagram portrait).
         </p>
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {SOCIAL_TEMPLATES.map((t) => (
             <div key={t.file} className="rounded-lg border border-gray-200 overflow-hidden">
               <img
-                src={`${TEMPLATE_BASE}/${t.file}`}
+                src={`${templateBaseFor(accountId)}/${t.file}`}
                 alt={t.name}
                 className="w-full block"
                 style={{ aspectRatio: '4 / 5', objectFit: 'cover' }}
+                onError={(e) => {
+                  // No template file in this account's folder yet —
+                  // hide the card instead of showing a broken image.
+                  const card = (e.currentTarget as HTMLImageElement).closest('div');
+                  if (card) (card as HTMLElement).style.display = 'none';
+                }}
               />
               <div className="p-3">
                 <p className="font-semibold text-sm">{t.name}</p>

@@ -85,12 +85,12 @@ export async function getTeamIdentity(
         return {
           userId: m.user_id,
           name,
-          // Stored title wins; until it's set, the Ontario default:
-          // the account owner is the Broker, members are Sales
-          // Representatives. Editable per person in Team & Brand.
-          title:
-            str(p.title) ||
-            (m.role === 'owner' ? 'Broker' : 'Sales Representative'),
+          // Stored title wins; until it's set, the default is Sales
+          // Representative for everyone, owner included — most
+          // account owners are sales reps, not brokers of record.
+          // (Tim's own profile carries 'Broker' in the DB, so the FC
+          // account is unaffected.) Editable per person in Team & Brand.
+          title: str(p.title) || 'Sales Representative',
           role: str(m.role) || 'agent',
         } as TeamPerson;
       })

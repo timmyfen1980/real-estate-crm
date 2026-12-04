@@ -6,7 +6,10 @@ import { Resend } from 'resend'
 import { buildEmailTemplate } from '@/lib/emailTemplates'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { resolveActiveMembership } from '@/lib/currentAccount'
+import {
+  PLATFORM_ACCOUNT_ID,
+  resolveActiveMembership,
+} from '@/lib/currentAccount'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
@@ -40,6 +43,43 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized - please log in again' }, { status: 401 })
     }
 
+    // Sender resolution (both branches below send as the ACTIVE
+    // account): the account's default email_addresses row wins; the
+    // FC fallback belongs to the FC account only; any other account
+    // without a sender row is not configured to send.
+    const adminClient = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    )
+    const activeMembership = await resolveActiveMembership(
+      adminClient,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    )
+    const activeAccountId = activeMembership?.account_id || null
+
+    const { data: activeSender } = activeAccountId
+      ? await adminClient
+          .from('email_addresses')
+          .select('*')
+          .eq('account_id', activeAccountId)
+          .eq('is_default', true)
+          .single()
+      : { data: null }
+
+    const fromEmail = activeSender
+      ? `${activeSender.name} <${activeSender.email}>`
+      : activeAccountId === PLATFORM_ACCOUNT_ID
+        ? 'The FC Group <info@thefcgroup.ca>'
+        : null
+
+    if (!fromEmail) {
+      return NextResponse.json(
+        { error: 'Sending is not configured for this account' },
+        { status: 400 }
+      )
+    }
+
     let html: string;
     let attachments: any[] = [];
 
@@ -59,7 +99,9 @@ export async function POST(req: Request) {
       // attaches) — attach them here too, so the test renders in
       // the recipient's inbox exactly like the real send.
       try {
-        if (html.includes('cid:newsletter-hero')) {
+        // The CID hero/team-photo files are the FC account's own
+        // assets — only attach them for the FC account.
+        if (activeAccountId === PLATFORM_ACCOUNT_ID && html.includes('cid:newsletter-hero')) {
           attachments.push({
             filename: 'hero.png',
             content: readFileSync(join(process.cwd(), 'public', 'email-hero.b64'), 'utf8').trim(),
@@ -67,7 +109,7 @@ export async function POST(req: Request) {
             contentId: 'newsletter-hero',
           });
         }
-        if (html.includes('cid:team-photo')) {
+        if (activeAccountId === PLATFORM_ACCOUNT_ID && html.includes('cid:team-photo')) {
           attachments.push({
             filename: 'team-photo.jpg',
             content: readFileSync(join(process.cwd(), 'public', 'team-photo.b64'), 'utf8').trim(),
@@ -116,12 +158,12 @@ export async function POST(req: Request) {
         unsubscribeLink: `${process.env.NEXT_PUBLIC_SITE_URL}/api/unsubscribe?contact_id=test`,
         ctaLink: cta_link,
         ctaText: cta_text,
-        emailHeaderImage: `${process.env.NEXT_PUBLIC_SITE_URL}/api/email-hero`,
+        emailHeaderImage: account?.email_header_image_url || undefined,
       })
     }
 
     const response = await resend.emails.send({
-      from: 'The FC Group <info@thefcgroup.ca>',
+      from: fromEmail,
       to: user.email,
       subject,
       html,

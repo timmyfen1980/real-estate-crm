@@ -2,6 +2,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import {
+  PLATFORM_ACCOUNT_ID,
+  resolveActiveMembership,
+} from '@/lib/currentAccount';
 
 const BETH_EMAIL = 'beth@thefcgroup.ca';
 const PORTAL_URL = 'https://www.thefcgroup.ca/client/tenant-apply';
@@ -62,6 +66,20 @@ export async function POST(req: NextRequest) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
+    }
+
+    // This route is entirely FC-specific (FC portal URL, FC signature,
+    // Beth's mailbox) — it only runs inside the FC account.
+    const membership = await resolveActiveMembership(
+      supabase,
+      user.id,
+      cookieStore.get('fc_active_account_id')?.value
+    );
+    if (!membership || membership.account_id !== PLATFORM_ACCOUNT_ID) {
+      return NextResponse.json(
+        { error: 'The tenant application link is only available in the Fennessey Comeau Group account.' },
+        { status: 403 }
+      );
     }
 
     const body = await req.json();

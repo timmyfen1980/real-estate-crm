@@ -23,8 +23,8 @@
 // a heavy block), red eyebrow, big white headline, the price big and
 // clean (never a strikethrough, never an old price), address, the
 // Tim+Aidan duo cutout bottom-right, and the charcoal footer bar with the
-// red rule — the FOOTER_TEXT standard (both names, info@ email,
-// office number 905 668-3800).
+// red rule — the footer standard (both names with RECO titles,
+// the account's info@ email, the account's office number).
 // Colours are charcoal #16171a + red #d22630 ONLY — the dark
 // standard (Tim, 2026-11-25; replaced the old navy #0f2a44 scheme).
 // No separate
@@ -40,6 +40,7 @@ import {
   websiteHost,
   type TeamIdentity,
 } from '@/lib/teamIdentity';
+import { PLATFORM_ACCOUNT_ID } from '@/lib/currentAccount';
 
 // Instagram send state (layer 4). The CRM page only ever REQUESTS a
 // send; Rea (agent side) posts and writes the result back. Shape:
@@ -103,10 +104,37 @@ export const EMPTY_CREATIVE: CampaignCreative = {
   error: null,
 };
 
-const STORAGE_BASE =
-  'https://zftihampsyucluajcnmo.supabase.co/storage/v1/object/public/account-assets/a540905b-7cd7-4dd6-bba0-162c07978bd6';
-export const FC_LOGO_URL = `${STORAGE_BASE}/team-logo.png`;
-export const FC_DUO_URL = `${STORAGE_BASE}/brand/tim-aidan-duo.png`;
+const STORAGE_ROOT =
+  'https://zftihampsyucluajcnmo.supabase.co/storage/v1/object/public/account-assets';
+
+// Brand assets (logo lockup, duo cutout, team banner) live in the
+// OWNING account's storage folder. The FC account's folder is where
+// its assets have always lived, so FC output is unchanged; every
+// other account reads its own folder, and a missing file simply
+// skips that overlay — overlays are best-effort garnish, never a
+// substitute asset from another account.
+export function accountStorageBase(accountId: string): string {
+  return `${STORAGE_ROOT}/${accountId}`;
+}
+
+export interface BrandAssets {
+  logo: string;
+  duo: string;
+  teamPhoto: string;
+}
+
+export function brandAssetUrls(accountId: string): BrandAssets {
+  const base = accountStorageBase(accountId);
+  return {
+    logo: `${base}/team-logo.png`,
+    duo: `${base}/brand/tim-aidan-duo.png`,
+    teamPhoto: `${base}/brand/email-hero.jpg`,
+  };
+}
+
+// Back-compat exports: the FC account's own asset URLs.
+export const FC_LOGO_URL = brandAssetUrls(PLATFORM_ACCOUNT_ID).logo;
+export const FC_DUO_URL = brandAssetUrls(PLATFORM_ACCOUNT_ID).duo;
 export const CREATIVE_BUCKET = 'account-assets';
 export const MAX_PHOTOS = 8;
 
@@ -416,11 +444,11 @@ const RED = '#d22630';
 const FOOTER_TOP = 1272;
 
 // Footer standard (Tim, 2026-11-11): BOTH names with their RECO
-// titles, the info@ email, and the OFFICE number 905 668-3800 —
-// mass materials never carry Tim's direct line. The line is longer
-// than the old Tim-only footer, so footer sizes auto-fit the width.
-const FOOTER_TEXT =
-  'Tim Fennessey, Broker · Aidan Comeau, Sales Representative · info@thefcgroup.ca · 905 668-3800';
+// titles, the info@ email, and the OFFICE number — mass materials
+// never carry a direct line. The line always comes from the
+// campaign account's TeamIdentity (identityFooterLine); there is no
+// built-in default text, so an account without an identity renders
+// an empty footer rather than another team's names.
 
 function fitFooterSize(
   fonts: GraphicFonts | null,
@@ -609,7 +637,7 @@ function textToPath(
 function overlaySvg(
   subject: CreativeSubject,
   fonts: GraphicFonts | null,
-  footerText: string = FOOTER_TEXT
+  footerText: string = ''
 ): Buffer {
   const cfg = PLAY_DESIGN[subject.play] || PLAY_DESIGN.general;
   const eyebrowText = [cfg.eyebrow, subject.city ? subject.city.toUpperCase() : '']
@@ -691,7 +719,8 @@ async function fetchBuffer(url: string): Promise<Buffer> {
 export async function composeCampaignGraphic(
   heroUrl: string,
   subject: CreativeSubject,
-  footerText: string = FOOTER_TEXT
+  footerText: string = '',
+  assets?: BrandAssets
 ): Promise<Buffer> {
   const heroBuf = await fetchBuffer(heroUrl);
   const hero = await sharp(heroBuf)
@@ -704,10 +733,12 @@ export async function composeCampaignGraphic(
   ];
 
   // Duo cutout, bottom-right, with a soft fade at its bottom edge.
-  // Optional garnish — if it can't be fetched, ship without it.
+  // Optional garnish — the CAMPAIGN account's own asset; if it isn't
+  // provided or can't be fetched, ship without it.
   try {
+    if (!assets?.duo) throw new Error('no duo asset for this account');
     const duoW = 430;
-    const duoBase = await sharp(await fetchBuffer(FC_DUO_URL))
+    const duoBase = await sharp(await fetchBuffer(assets.duo))
       .resize({ width: duoW })
       .png()
       .toBuffer();
@@ -729,9 +760,10 @@ export async function composeCampaignGraphic(
     // duo is optional
   }
 
-  // FC logo lockup (transparent), top-left.
+  // Account logo lockup (transparent), top-left.
   try {
-    const logo = await sharp(await fetchBuffer(FC_LOGO_URL))
+    if (!assets?.logo) throw new Error('no logo asset for this account');
+    const logo = await sharp(await fetchBuffer(assets.logo))
       .trim()
       .resize({ width: 290 })
       .png()
@@ -766,7 +798,8 @@ export async function generateCampaignGraphic(
   const png = await composeCampaignGraphic(
     photos[0],
     subject,
-    identityFooterLine(identity) || FOOTER_TEXT
+    identityFooterLine(identity),
+    brandAssetUrls(campaign.account_id)
   );
 
   const path = `campaign-creatives/${campaign.id}/designed.png`;
@@ -835,7 +868,7 @@ export async function addUploadedPhoto(
 // with S1 as designed_url.
 // ---------------------------------------------------------------------------
 
-export const TEAM_PHOTO_URL = `${STORAGE_BASE}/brand/email-hero.jpg`;
+export const TEAM_PHOTO_URL = brandAssetUrls(PLATFORM_ACCOUNT_ID).teamPhoto;
 
 function plainSlideError(err: any): string {
   const m = String((err && err.message) || '');
@@ -1075,7 +1108,7 @@ function fitSize(
 
 function slideFooter(
   fonts: GraphicFonts | null,
-  text = FOOTER_TEXT
+  text = ''
 ): string {
   const size = fitFooterSize(fonts, text, 27);
   return (
@@ -1086,12 +1119,16 @@ function slideFooter(
 }
 
 // Logo (top-left) + duo (bottom-right) overlays, shared with the
-// listing graphic. Each is independently fail-soft garnish.
-async function brandOverlays(): Promise<sharp.OverlayOptions[]> {
+// listing graphic. Each is independently fail-soft garnish, drawn
+// from the CAMPAIGN account's own assets only.
+async function brandOverlays(
+  assets?: BrandAssets
+): Promise<sharp.OverlayOptions[]> {
   const out: sharp.OverlayOptions[] = [];
   try {
+    if (!assets?.duo) throw new Error('no duo asset for this account');
     const duoW = 430;
-    const duoBase = await sharp(await fetchBuffer(FC_DUO_URL))
+    const duoBase = await sharp(await fetchBuffer(assets.duo))
       .resize({ width: duoW })
       .png()
       .toBuffer();
@@ -1113,7 +1150,8 @@ async function brandOverlays(): Promise<sharp.OverlayOptions[]> {
     // duo is optional
   }
   try {
-    const logo = await sharp(await fetchBuffer(FC_LOGO_URL))
+    if (!assets?.logo) throw new Error('no logo asset for this account');
+    const logo = await sharp(await fetchBuffer(assets.logo))
       .trim()
       .resize({ width: 290 })
       .png()
@@ -1161,7 +1199,7 @@ async function composeLeadSlide(
   idea: any | null,
   play: string,
   fonts: GraphicFonts | null,
-  footerText: string = FOOTER_TEXT,
+  footerText: string = '',
   photoUrl: string | null = null
 ): Promise<Buffer> {
   const cfg = PLAY_DESIGN[play] || PLAY_DESIGN.market_update;
@@ -1222,7 +1260,10 @@ async function composeLeadSlide(
   );
   const base = photo || (await darkBase());
   return sharp(base)
-    .composite([{ input: svg, top: 0, left: 0 }, ...(await brandOverlays())])
+    .composite([
+      { input: svg, top: 0, left: 0 },
+      ...(await brandOverlays(brandAssetUrls(campaign.account_id))),
+    ])
     .png()
     .toBuffer();
 }
@@ -1250,7 +1291,7 @@ async function composeSubstanceSlide(
   region: string,
   stats: MarketStatLine[],
   fonts: GraphicFonts | null,
-  footerText: string = FOOTER_TEXT,
+  footerText: string = '',
   photoUrl: string | null = null
 ): Promise<Buffer> {
   let body = '';
@@ -1357,7 +1398,7 @@ const EXPLAINERS: Record<string, { title: string; lines: string[] }> = {
 async function composeExplainerSlide(
   play: string,
   fonts: GraphicFonts | null,
-  footerText: string = FOOTER_TEXT,
+  footerText: string = '',
   photoUrl: string | null = null
 ): Promise<Buffer> {
   const cfg = EXPLAINERS[play] || EXPLAINERS.seller_push;
@@ -1404,11 +1445,7 @@ async function composeTeamSlide(
     'Tap the link to get started';
   const reco = identity
     ? identityRecoLines(identity)
-    : {
-        line1: 'Tim Fennessey, Broker · Aidan Comeau, Sales Representative',
-        line2:
-          'RE/MAX HALLMARK FIRST GROUP REALTY LTD. · info@thefcgroup.ca · 905 668-3800',
-      };
+    : { line1: '', line2: '' };
   const reco1 = reco.line1;
   const reco2 = reco.line2;
   const reco2Size = fitFooterSize(fonts, reco2, 24, 0.3);
@@ -1427,10 +1464,11 @@ async function composeTeamSlide(
   pitchLines.forEach((ln, i) => {
     texts += slideText(fonts, 'f800', ln, W / 2, bannerH + 268 + i * 72, 58, '#ffffff', 0, 'middle');
   });
-  const contactLine =
-    identity && identity.officePhone && websiteHost(identity)
-      ? `${identity.officePhone} · ${websiteHost(identity)}`
-      : '905 668-3800 · thefcgroup.ca';
+  const contactLine = identity
+    ? [identity.officePhone, websiteHost(identity)]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   texts += slideText(
     fonts,
     'f600',
@@ -1458,7 +1496,9 @@ async function composeTeamSlide(
   const base = await darkBase();
   const composites: sharp.OverlayOptions[] = [{ input: svg, top: 0, left: 0 }];
   try {
-    const banner = await sharp(await fetchBuffer(TEAM_PHOTO_URL))
+    const banner = await sharp(
+      await fetchBuffer(brandAssetUrls(campaign.account_id).teamPhoto)
+    )
       .resize({ width: W })
       .png()
       .toBuffer();
@@ -1485,9 +1525,7 @@ export async function composeSlideSet(
     (idea && typeof idea.subject === 'string' && idea.subject.trim()) ||
     subject.address ||
     '';
-  const footerText = identity
-    ? identityFooterLine(identity) || FOOTER_TEXT
-    : FOOTER_TEXT;
+  const footerText = identity ? identityFooterLine(identity) : '';
   const [s1, s2, s3, s4] = await Promise.all([
     composeLeadSlide(campaign, subject, idea, play, fonts, footerText, photos[0] || null),
     composeSubstanceSlide(play, region, stats, fonts, footerText, photos[1] || photos[0] || null),

@@ -14,6 +14,7 @@ import {
 } from '@/lib/newsletterIssue'
 import { readFileSync } from 'fs'
 import { join } from 'path'
+import { PLATFORM_ACCOUNT_ID } from '@/lib/currentAccount'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -232,9 +233,22 @@ export async function GET(req: Request) {
               .eq('is_default', true)
               .single()
 
+            // Sender: the account's own default sender row wins. The
+            // FC fallback belongs to the FC account only — any other
+            // account without a sender row is not configured to send
+            // and is skipped (never sent under FC's name).
             const fromEmail = sender
               ? `${sender.name} <${sender.email}>`
-              : 'The FC Group <info@thefcgroup.ca>'
+              : contact.account_id === PLATFORM_ACCOUNT_ID
+                ? 'The FC Group <info@thefcgroup.ca>'
+                : null
+
+            if (!fromEmail) {
+              console.error(
+                `Newsletter skipped for contact ${contact.id}: sending is not configured for this account (no default sender in email_addresses).`
+              )
+              continue
+            }
 
             console.log(
               `Sending newsletter "${issueSequence.subject}" to ${contact.email}`
@@ -399,7 +413,7 @@ console.log(`Contact email: ${contact.email}`)
       const { data: account } = await supabase
         .from('accounts')
         .select(
-          'team_logo_url, brokerage_logo_url, brokerage_name, team_name'
+          'team_logo_url, brokerage_logo_url, brokerage_name, team_name, email_header_image_url'
         )
         .eq('id', contact.account_id)
         .single()
@@ -466,7 +480,9 @@ console.log(`Contact email: ${contact.email}`)
           unsubscribeLink,
           ctaLink,
           ctaText,
-          emailHeaderImage: `${siteOrigin}/api/email-hero`,
+          // Hero: the SENDING account's own header image. Null means
+          // no hero at all — never another account's hero route.
+          emailHeaderImage: account?.email_header_image_url || undefined,
         })
       }
 console.log('Email template built successfully')
@@ -483,9 +499,22 @@ console.log('Email template built successfully')
         .eq('is_default', true)
         .single()
 
+      // Sender: the account's own default sender row wins. The FC
+      // fallback belongs to the FC account only — any other account
+      // without a sender row is not configured to send; skip the
+      // enrollment (it stays due) rather than send under FC's name.
       const fromEmail = sender
         ? `${sender.name} <${sender.email}>`
-        : 'The FC Group <info@thefcgroup.ca>'
+        : accountId === PLATFORM_ACCOUNT_ID
+          ? 'The FC Group <info@thefcgroup.ca>'
+          : null
+
+      if (!fromEmail) {
+        console.error(
+          `Drip skipped for enrollment ${c.id}: sending is not configured for this account (no default sender in email_addresses).`
+        )
+        continue
+      }
 
       // =====================================
       // SEND EMAIL
