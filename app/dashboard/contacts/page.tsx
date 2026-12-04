@@ -60,6 +60,10 @@ export default function ContactsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [isOwner, setIsOwner] = useState(false)
 
+  // Contacts open in alphabetical order (Tim, 2026-12-04): by last
+  // name, then first name. Clicking the Name header flips A-Z / Z-A.
+  const [nameSortDir, setNameSortDir] = useState<'asc' | 'desc'>('asc')
+
   const loadData = async () => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) {
@@ -83,7 +87,8 @@ if (membership.role !== 'owner') {
 }
 
 const { data: contactData } = await contactQuery
-  .order('created_at', { ascending: false })
+  .order('last_name', { ascending: true })
+  .order('first_name', { ascending: true })
 
     
 
@@ -124,7 +129,13 @@ setLoading(false)
   }, [])
 
   const filtered = useMemo(() => {
-    return contacts.filter(c => {
+    const byName = [...contacts].sort((a, b) => {
+      const aKey = `${(a.last_name || '').toLowerCase()}|${(a.first_name || '').toLowerCase()}`
+      const bKey = `${(b.last_name || '').toLowerCase()}|${(b.first_name || '').toLowerCase()}`
+      const cmp = aKey.localeCompare(bKey)
+      return nameSortDir === 'asc' ? cmp : -cmp
+    })
+    return byName.filter(c => {
       const fullName = `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase()
       const email = (c.email || '').toLowerCase()
       const phone = (c.phone || '').toLowerCase()
@@ -145,7 +156,7 @@ setLoading(false)
 
       return matchesSearch && matchesLifecycle && matchesAssigned && matchesTag
     })
-  }, [contacts, search, lifecycleFilter, assignedFilter, tagFilter])
+  }, [contacts, search, lifecycleFilter, assignedFilter, tagFilter, nameSortDir])
 
   const totalPages = Math.ceil(filtered.length / pageSize)
 
@@ -156,7 +167,7 @@ setLoading(false)
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [search, lifecycleFilter, assignedFilter, tagFilter, pageSize])
+  }, [search, lifecycleFilter, assignedFilter, tagFilter, pageSize, nameSortDir])
 
   const toggleSelect = (id: string) => {
     setSelectedIds(prev =>
@@ -358,7 +369,13 @@ const bulkDelete = async () => {
           <thead className="bg-gray-50 border-b">
             <tr>
               <th className="p-4"></th>
-              <th>Name</th>
+              <th
+                onClick={() => setNameSortDir(d => (d === 'asc' ? 'desc' : 'asc'))}
+                className="cursor-pointer select-none"
+                title="Sort by name"
+              >
+                Name {nameSortDir === 'asc' ? '↑' : '↓'}
+              </th>
               <th>Email</th>
               <th>Phone</th>
               <th>Stage</th>
