@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
+import { PLATFORM_ACCOUNT_ID, getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import TeamIdentityCard from '@/app/components/TeamIdentityCard'
 
@@ -734,7 +734,11 @@ const renderHeroImageBlock = () => (
   </div>
 </div>
 
-        <TeamIdentityCard />
+        {/* Team & Brand identity card: platform (team) accounts only.
+            Solo accounts have no team identity to manage — the whole
+            section is hidden, in the owner's view and in switched view
+            alike (view parity). */}
+        {accountId === PLATFORM_ACCOUNT_ID && <TeamIdentityCard />}
 
        <div className="border border-black p-10 mb-12">
   <h2 className="text-xl font-semibold mb-8">Team</h2>
