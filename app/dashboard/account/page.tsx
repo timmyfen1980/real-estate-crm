@@ -740,6 +740,7 @@ const renderHeroImageBlock = () => (
             alike (view parity). */}
         {accountId === PLATFORM_ACCOUNT_ID && <TeamIdentityCard />}
 
+       {accountId === PLATFORM_ACCOUNT_ID && (
        <div className="border border-black p-10 mb-12">
   <h2 className="text-xl font-semibold mb-8">Team</h2>
 
@@ -796,6 +797,7 @@ const renderHeroImageBlock = () => (
     </>
   )}
 </div>
+       )}
 
 <button
   onClick={handleSave}
