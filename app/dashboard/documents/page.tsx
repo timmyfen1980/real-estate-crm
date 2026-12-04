@@ -103,6 +103,7 @@ export default function DocumentsPage() {
   const [activeFolder, setActiveFolder] = useState('buyer');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [isPlatformAccount, setIsPlatformAccount] = useState(false);
+  const [resolved, setResolved] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -115,6 +116,8 @@ export default function DocumentsPage() {
         setIsPlatformAccount(membership?.account_id === PLATFORM_ACCOUNT_ID);
       } catch {
         /* leave FC-only docs hidden */
+      } finally {
+        setResolved(true);
       }
     })();
   }, []);
@@ -178,6 +181,17 @@ export default function DocumentsPage() {
     }
     setUploading(null);
   };
+
+  if (resolved && !isPlatformAccount) {
+    return (
+      <div className="p-8 max-w-5xl mx-auto">
+        <h1 className="text-2xl font-bold mb-2">Documents</h1>
+        <p className="text-gray-600">
+          The team document library is not available in this account.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="p-8 max-w-5xl mx-auto">

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
+import { PLATFORM_ACCOUNT_ID, getActiveMembership } from '@/lib/currentAccount';
 import {
   DealParty,
   FC_ACCOUNT_ID,
@@ -48,6 +49,8 @@ export default function ProfessionalsPage() {
   const [newFirmType, setNewFirmType] = useState('law_firm');
   const [newPerson, setNewPerson] = useState({ full_name: '', role: 'lawyer', email: '', phone: '' });
   const [busy, setBusy] = useState(false);
+  const [accountChecked, setAccountChecked] = useState(false);
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,7 +102,20 @@ export default function ProfessionalsPage() {
   }, []);
 
   useEffect(() => {
-    load();
+    (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const membership = user ? await getActiveMembership(supabase, user.id) : null;
+      const isFc = membership?.account_id === PLATFORM_ACCOUNT_ID;
+      setIsPlatformAccount(isFc);
+      setAccountChecked(true);
+      if (isFc) {
+        load();
+      } else {
+        setLoading(false);
+      }
+    })();
   }, [load]);
 
   const firmDealCounts = useMemo(() => {
@@ -177,6 +193,17 @@ export default function ProfessionalsPage() {
 
   const inputCls = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm';
   const labelCls = 'block text-xs font-medium text-gray-600 mb-1';
+
+  if (accountChecked && !isPlatformAccount) {
+    return (
+      <div className="max-w-6xl mx-auto p-6">
+        <h1 className="text-2xl font-semibold text-gray-900">Professionals</h1>
+        <p className="text-sm text-gray-500 mt-1">
+          The professionals directory is not available in this account.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-6xl mx-auto p-6">

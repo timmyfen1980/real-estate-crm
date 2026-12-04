@@ -77,6 +77,7 @@ const [teamBuyers, setTeamBuyers] = useState(0)
 const [teamSellers, setTeamSellers] = useState(0)
 const [teamLeases, setTeamLeases] = useState(0)
 const [teamTotal, setTeamTotal] = useState(0)
+const [memberCount, setMemberCount] = useState(1)
 
 const [loggingOut, setLoggingOut] = useState(false)
 const [emailsOpen, setEmailsOpen] = useState(false)
@@ -173,6 +174,18 @@ if (closedDeals) {
   setTotalClosed(buyers + sellers + leases)
 }
       
+// ACCOUNT MEMBER COUNT — the Team Production bar only renders
+// for accounts with more than one member. A solo account (e.g.
+// Joan Rogers') shows just the person's own production.
+const { count: acctMemberCount } = await supabase
+  .from('account_users')
+  .select('user_id', { count: 'exact', head: true })
+  .eq('account_id', membership.account_id)
+
+if (typeof acctMemberCount === 'number') {
+  setMemberCount(acctMemberCount)
+}
+
 // TEAM PRODUCTION (ALL TEAM MEMBERS)
  const { data: teamClosed } = await supabase
   .from('deals')
@@ -547,12 +560,14 @@ const handleLogout = async () => {
 
           <div className={sectionLabelClass}>Library</div>
 
+          {isPlatformAccount && (
           <Link href="/dashboard/documents" className={navItemClass('/dashboard/documents')}>
             <span className="flex items-center gap-3">
               <FolderOpen className={iconClass} />
               <span>Team Documents</span>
             </span>
           </Link>
+          )}
 
           <Link href="/dashboard/brand-images" className={navItemClass('/dashboard/brand-images')}>
             <span className="flex items-center gap-3">
@@ -568,12 +583,14 @@ const handleLogout = async () => {
             </span>
           </Link>
 
+          {isPlatformAccount && (
           <Link href="/dashboard/professionals" className={navItemClass('/dashboard/professionals')}>
             <span className="flex items-center gap-3">
               <Handshake className={iconClass} />
               <span>Professionals</span>
             </span>
           </Link>
+          )}
 
           <div className={sectionLabelClass}>Tools</div>
 
@@ -736,6 +753,8 @@ const handleLogout = async () => {
   </div>
 </button>
 
+  {memberCount > 1 && (
+  <>
   <div className="col-span-5 border-t border-gray-200" aria-hidden="true" />
 
   <div
@@ -776,6 +795,8 @@ const handleLogout = async () => {
       <span className="opacity-80">Total</span>
     </div>
   </div>
+  </>
+  )}
 </div>
 
           {/* RIGHT — User Controls */}
