@@ -273,6 +273,7 @@ export default function BrandImagesPage() {
         ))}
       </div>
 
+      {accountId === PLATFORM_ACCOUNT_ID && (
       <div className="mt-8 bg-white rounded-xl border border-gray-200 p-6">
         <h2 className="text-xl font-semibold">Social Media Templates</h2>
         <p className="text-gray-600 text-sm mt-1 mb-1">
@@ -310,6 +311,7 @@ export default function BrandImagesPage() {
           ))}
         </div>
       </div>
+      )}
 
       <div className="mt-8 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
         <p className="text-sm text-yellow-800">
