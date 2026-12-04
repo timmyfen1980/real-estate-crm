@@ -16,6 +16,46 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const NEWSLETTER_CAMPAIGN_ID = 'bb0b2174-639b-43fc-9f03-2bb289210de2';
 
+// Per-account newsletters: every account's Monthly Issue campaign is
+// its email_campaigns row with audience 'newsletter' (the FC campaign
+// above is the original). Approvals and skips are keyed per campaign:
+// the FC campaign keeps the historic plain 'YYYY-MM' issue keys, and
+// every other campaign's keys are prefixed with its campaign id, so
+// two accounts' issues can never collide in newsletter_approvals or
+// the skipped-issues list.
+export async function resolveNewsletterCampaignId(
+  supabase: SupabaseClient,
+  accountId: string
+): Promise<string | null> {
+  const { data } = await supabase
+    .from('email_campaigns')
+    .select('id')
+    .eq('account_id', accountId)
+    .eq('audience', 'newsletter')
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return (data as any)?.id || null;
+}
+
+export async function getNewsletterCampaignIds(
+  supabase: SupabaseClient
+): Promise<string[]> {
+  const { data } = await supabase
+    .from('email_campaigns')
+    .select('id')
+    .eq('audience', 'newsletter');
+  const ids = ((data || []) as any[]).map((r) => r.id as string);
+  if (!ids.includes(NEWSLETTER_CAMPAIGN_ID)) ids.push(NEWSLETTER_CAMPAIGN_ID);
+  return ids;
+}
+
+export function approvalKeyFor(campaignId: string, issueKey: string): string {
+  return campaignId === NEWSLETTER_CAMPAIGN_ID
+    ? issueKey
+    : `${campaignId}:${issueKey}`;
+}
+
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -155,12 +195,13 @@ export type IssueApproval = {
 // is reported as NOT approved.
 export async function getIssueApproval(
   supabase: SupabaseClient,
-  issueKey: string
+  issueKey: string,
+  campaignId: string = NEWSLETTER_CAMPAIGN_ID
 ): Promise<IssueApproval> {
   const { data, error } = await supabase
     .from('newsletter_approvals')
     .select('issue_key, approved_at, approved_by')
-    .eq('issue_key', issueKey)
+    .eq('issue_key', approvalKeyFor(campaignId, issueKey))
     .maybeSingle();
   if (error) {
     return {
@@ -182,9 +223,10 @@ export async function getIssueApproval(
 
 export async function isIssueApproved(
   supabase: SupabaseClient,
-  issueKey: string
+  issueKey: string,
+  campaignId: string = NEWSLETTER_CAMPAIGN_ID
 ): Promise<boolean> {
-  const approval = await getIssueApproval(supabase, issueKey);
+  const approval = await getIssueApproval(supabase, issueKey, campaignId);
   return approval.approved;
 }
 
@@ -219,13 +261,15 @@ export async function getSkippedIssues(
 
 export async function skipIssue(
   supabase: SupabaseClient,
-  issueKey: string
+  issueKey: string,
+  campaignId: string = NEWSLETTER_CAMPAIGN_ID
 ): Promise<{ skipped: string[] }> {
   if (!parseIssueKey(issueKey)) {
     throw new Error(`Invalid issue key "${issueKey}" — expected YYYY-MM.`);
   }
   const skipped = await getSkippedIssues(supabase);
-  if (!skipped.includes(issueKey)) skipped.push(issueKey);
+  const scopedKey = approvalKeyFor(campaignId, issueKey);
+  if (!skipped.includes(scopedKey)) skipped.push(scopedKey);
   const { error } = await supabase.storage
     .from('client-documents')
     .upload(
@@ -273,7 +317,8 @@ export type IssueStatus = {
 
 export async function getIssueStatus(
   supabase: SupabaseClient,
-  now: Date = new Date()
+  now: Date = new Date(),
+  campaignId: string = NEWSLETTER_CAMPAIGN_ID
 ): Promise<IssueStatus> {
   const { year, month } = torontoYearMonth(now);
   const curKey = issueKeyFor(year, month);
@@ -282,21 +327,21 @@ export async function getIssueStatus(
   const { data: seqs } = await supabase
     .from('email_sequences')
     .select('step_number, subject')
-    .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID);
+    .eq('campaign_id', campaignId);
   const subjectFor = (step: number): string | null => {
     const row = (seqs || []).find((s) => s.step_number === step);
     return row ? row.subject : null;
   };
 
   const [curApproval, skippedIssues] = await Promise.all([
-    getIssueApproval(supabase, curKey),
+    getIssueApproval(supabase, curKey, campaignId),
     getSkippedIssues(supabase),
   ]);
 
   const { data: enrollmentRows } = await supabase
     .from('contact_campaigns')
     .select('status')
-    .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
+    .eq('campaign_id', campaignId)
     .limit(10000);
   const counts = { total: 0, active: 0, paused: 0, completed: 0, other: 0 };
   for (const row of enrollmentRows || []) {
@@ -311,7 +356,7 @@ export async function getIssueStatus(
   const { count: sentCount } = await supabase
     .from('email_logs')
     .select('*', { count: 'exact', head: true })
-    .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
+    .eq('campaign_id', campaignId)
     .eq('status', 'sent')
     .gte('sent_at', window.startIso)
     .lt('sent_at', window.endIso);
@@ -333,7 +378,7 @@ export async function getIssueStatus(
       approved: approval.approved,
       approved_at: approval.approved_at,
       approved_by: approval.approved_by,
-      skipped: skippedIssues.includes(key),
+      skipped: skippedIssues.includes(approvalKeyFor(campaignId, key)),
     };
     if (approval.error) info.approval_error = approval.error;
     return info;
@@ -368,7 +413,7 @@ export async function getIssueStatus(
             y,
             m,
             stepForMonth(m),
-            await getIssueApproval(supabase, key)
+            await getIssueApproval(supabase, key, campaignId)
           );
     if (ahead === 1) calendarNext = info;
     if (!info.approved && !info.skipped) {
@@ -394,7 +439,7 @@ export async function getIssueStatus(
       : null;
 
   return {
-    campaign_id: NEWSLETTER_CAMPAIGN_ID,
+    campaign_id: campaignId,
     generated_at: now.toISOString(),
     current_issue: currentInfo,
     next_issue: nextInfo || calendarNext || currentInfo,
@@ -413,14 +458,15 @@ export async function getIssueStatus(
 export async function approveIssue(
   supabase: SupabaseClient,
   issueKey: string,
-  approvedBy: string
+  approvedBy: string,
+  campaignId: string = NEWSLETTER_CAMPAIGN_ID
 ): Promise<{ resumed: number }> {
   if (!parseIssueKey(issueKey)) {
     throw new Error(`Invalid issue key "${issueKey}" — expected YYYY-MM.`);
   }
   const { error } = await supabase.from('newsletter_approvals').upsert(
     {
-      issue_key: issueKey,
+      issue_key: approvalKeyFor(campaignId, issueKey),
       approved_at: new Date().toISOString(),
       approved_by: approvedBy,
     },
@@ -432,7 +478,7 @@ export async function approveIssue(
   const { data, error: resumeError } = await supabase
     .from('contact_campaigns')
     .update({ status: 'active' })
-    .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
+    .eq('campaign_id', campaignId)
     .eq('status', 'paused')
     .select('id');
   if (resumeError) {

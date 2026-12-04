@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
@@ -136,7 +136,16 @@ export default function Dashboard() {
     const accountIdValue = membership.account_id
     const owner = membership.role === 'owner'
     setIsOwner(owner)
-    setCurrentUserId(user.id)
+    // VIEW PARITY: the dashboard scopes to the EFFECTIVE user — the
+    // account owner when the viewer is stepped into an account that
+    // isn't theirs (Tim inside Joan Rogers' account sees her
+    // dashboard, not his own empty one).
+    const effectiveUserId = await resolveEffectiveUserId(
+      supabase,
+      user.id,
+      membership
+    )
+    setCurrentUserId(effectiveUserId)
     setNewHereDismissed(
       window.localStorage.getItem(`fc-newhere-dismissed-${user.id}`) === '1'
     )
@@ -150,7 +159,7 @@ export default function Dashboard() {
         .from('email_followups')
         .select('id, sender_name, sender_email, subject, snippet, received_at')
         .eq('account_id', accountIdValue)
-        .eq('user_id', user.id)
+        .eq('user_id', effectiveUserId)
         .eq('status', 'open')
         .order('received_at', { ascending: true })
         .limit(10)
@@ -200,7 +209,7 @@ export default function Dashboard() {
 
     const scopedLeadQuery = owner
       ? leadQuery
-      : leadQuery.eq('assigned_user_id', user.id)
+      : leadQuery.eq('assigned_user_id', effectiveUserId)
 
     const { data: leadData } = await scopedLeadQuery.order('created_at', {
       ascending: false,
@@ -278,7 +287,7 @@ export default function Dashboard() {
     // Per-person (Tim, 2026-10-21): the dashboard's task numbers and
     // overdue list are the signed-in user's OWN tasks, owner included —
     // the team picture lives on the Tasks page's Team view.
-    const scopedTaskQuery = taskQuery.eq('assigned_user_id', user.id)
+    const scopedTaskQuery = taskQuery.eq('assigned_user_id', effectiveUserId)
 
     const { data: taskData } = await scopedTaskQuery
     setTasks(taskData || [])

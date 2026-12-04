@@ -2,6 +2,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import { PLATFORM_ACCOUNT_ID, getActiveMembership } from '@/lib/currentAccount';
 
 interface EmailIssue {
   id: string;
@@ -18,8 +20,26 @@ export default function EmailHealthPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [acting, setActing] = useState<string | null>(null);
+  const [accountChecked, setAccountChecked] = useState(false);
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false);
+
+  // Email Health reads the platform's shared Resend sending data —
+  // it only exists in the platform (FC) account.
+  useEffect(() => {
+    (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const membership = user ? await getActiveMembership(supabase, user.id) : null;
+      const isFc = membership?.account_id === PLATFORM_ACCOUNT_ID;
+      setIsPlatformAccount(isFc);
+      setAccountChecked(true);
+      if (!isFc) setLoading(false);
+    })();
+  }, []);
 
   useEffect(() => {
+    if (!accountChecked || !isPlatformAccount) return;
     fetch('/api/email-health')
       .then(r => r.json())
       .then(data => {
@@ -34,7 +54,7 @@ export default function EmailHealthPage() {
         setError(e.message);
         setLoading(false);
       });
-  }, []);
+  }, [accountChecked, isPlatformAccount]);
 
   const getSuggestion = (issue: EmailIssue) => {
     const email = issue.to?.[0] || '';
@@ -70,6 +90,17 @@ export default function EmailHealthPage() {
     }
     setActing(null);
   };
+
+  if (accountChecked && !isPlatformAccount) {
+    return (
+      <div className="max-w-6xl mx-auto p-6">
+        <h1 className="text-2xl font-semibold text-gray-900">Email Health</h1>
+        <p className="text-sm text-gray-500 mt-1">
+          Email Health is not available in this account.
+        </p>
+      </div>
+    );
+  }
 
   if (loading) return <div className="p-8">Loading email health data...</div>;
   if (error) return <div className="p-8 text-red-600">Error: {error}</div>;

@@ -273,14 +273,24 @@ export default function PrepareOfferPage() {
       try {
         const res = await fetch('/api/offers/team')
         const data = await res.json()
-        if (data.ok && Array.isArray(data.team)) {
-          setTeamAgents((prev) =>
-            prev.map((a) => {
-              const p = data.team.find(
-                (t: any) => (t.name || '').trim().toLowerCase() === a.name.toLowerCase()
-              )
-              return p && p.phone ? { ...a, phone: p.phone } : a
-            })
+        if (data.ok && Array.isArray(data.team) && data.team.length > 0) {
+          // The directory is the ACTIVE account's own members (the
+          // route resolves it) — never another account's people. The
+          // hardcoded defaults above only fill gaps for people the
+          // route returns under the same name.
+          setTeamAgents(
+            data.team
+              .filter((t: any) => (t.name || '').trim())
+              .map((t: any) => {
+                const fallback = TEAM_AGENTS.find(
+                  (a) => a.name.toLowerCase() === (t.name || '').trim().toLowerCase()
+                )
+                return {
+                  name: t.name,
+                  phone: t.phone || fallback?.phone || '',
+                  email: t.email || fallback?.email || '',
+                }
+              })
           )
         }
       } catch {
@@ -2332,7 +2342,7 @@ export default function PrepareOfferPage() {
           <div className="grid grid-cols-2 gap-4 mt-3">
             <div>
               <label className={labelCls}>Buyer's agent email (ours)</label>
-              <input className={inputCls} placeholder="tim@thefcgroup.ca" value={sellingEmail} onChange={(e) => setSellingEmail(e.target.value)} />
+              <input className={inputCls} placeholder="agent@example.com" value={sellingEmail} onChange={(e) => setSellingEmail(e.target.value)} />
               <select
                 className="w-full border p-2 rounded-md mt-2 text-sm text-gray-600"
                 value={teamAgents.some((t) => t.email === sellingEmail) ? sellingEmail : ''}

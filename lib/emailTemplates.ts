@@ -152,12 +152,24 @@ export function buildNewsletterEmail({
   unsubscribeLink,
   ctaLink,
   ctaText,
+  heroImageUrl,
+  teamPhotoUrl,
+  byline,
 }: any) {
   // Send-time name casing (Tim, 2026-11-03): see buildEmailTemplate.
   const displayFirstName = properName(firstName || '')
   // Content images: the shared Outlook-proof constraining (see
   // constrainContentImages above), at this template's 544 column.
   const safeContent = constrainContentImages(content, 544);
+  // Identity comes from the SENDING account: every name in this
+  // template derives from teamName / brokerageName. The FC account's
+  // callers pass its own values, so its output is unchanged. Accounts
+  // without CID artwork pass hosted image URLs instead (their own
+  // hero + owner photo); the CID defaults are the FC files.
+  const displayTeamName = teamName || ''
+  const heroSrc = heroImageUrl || 'cid:newsletter-hero'
+  const teamPhotoSrc = teamPhotoUrl || 'cid:team-photo'
+  const bylineText = byline || `BY THE ${displayTeamName.toUpperCase()}`
 
   return `
 <!DOCTYPE html>
@@ -173,7 +185,7 @@ export function buildNewsletterEmail({
 
   <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; max-width:600px;">
     <tr><td>
-      <img src="cid:newsletter-hero" width="600" alt="Fennessey Comeau Group" style="width:100%; max-width:600px; height:auto; display:block; border:0;" />
+      <img src="${heroSrc}" width="600" alt="${displayTeamName}" style="width:100%; max-width:600px; height:auto; display:block; border:0;" />
     </td></tr>
     <tr><td height="6" style="background-color:#d22630; font-size:0; line-height:0;">&nbsp;</td></tr>
     <tr><td style="padding:30px 28px 6px;">
@@ -181,7 +193,7 @@ export function buildNewsletterEmail({
         ${headline || ''}
       </div>
       <div style="font-size:13px; color:#888888; margin-top:10px; letter-spacing:1px;">
-        BY THE FENNESSEY COMEAU GROUP
+        ${bylineText}
       </div>
       <table cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">
         <tr><td width="60" height="3" style="background-color:#d22630; font-size:0; line-height:0;">&nbsp;</td></tr>
@@ -190,7 +202,7 @@ export function buildNewsletterEmail({
     <tr><td style="padding:20px 28px 30px; font-size:16px; line-height:1.75; color:#222222;">
       ${safeContent
         .replaceAll('{{first_name}}', displayFirstName)
-        .replaceAll('{{agent_name}}', 'Fennessey Comeau Group')}
+        .replaceAll('{{agent_name}}', displayTeamName)}
       ${ctaLink && ctaText ? `
       <center>
       <table cellpadding="0" cellspacing="0" border="0" style="margin:30px auto 10px;">
@@ -205,16 +217,16 @@ export function buildNewsletterEmail({
         <tr><td height="4" style="background-color:#d22630; font-size:0; line-height:0;">&nbsp;</td></tr>
         <tr><td align="center" style="padding:26px;">
           <div style="font-size:11px; letter-spacing:3px; color:#d22630; font-weight:700; margin-bottom:14px;">YOUR TEAM</div>
-          <img src="cid:team-photo" width="150" alt="The Fennessey Comeau Group team" style="width:150px; height:auto; display:block; margin:0 auto; border:0;" />
-          <div style="font-family: Georgia, 'Times New Roman', serif; font-weight:700; font-size:19px; margin-top:14px; color:#0f2a44;">Fennessey Comeau Group</div>
+          <img src="${teamPhotoSrc}" width="150" alt="${teamPhotoUrl ? displayTeamName : 'The Fennessey Comeau Group team'}" style="width:150px; height:auto; display:block; margin:0 auto; border:0;" />
+          <div style="font-family: Georgia, 'Times New Roman', serif; font-weight:700; font-size:19px; margin-top:14px; color:#0f2a44;">${displayTeamName}</div>
           <div style="font-size:14px; color:#444444; margin-top:6px;">${teamEmail}${teamPhone ? ` &nbsp;•&nbsp; ${teamPhone}` : ''}</div>
-          <div style="font-size:13px; color:#777777; margin-top:4px;">RE/MAX HALLMARK FIRST GROUP REALTY LTD.</div>
+          <div style="font-size:13px; color:#777777; margin-top:4px;">${brokerageName || ''}</div>
         </td></tr>
       </table>
     </td></tr>
     <tr><td style="background-color:#0f2a44; text-align:center; padding:26px 30px; font-size:12px; color:#a9b6c4; line-height:1.7;">
-      <div style="color:#ffffff; font-weight:700; letter-spacing:2px; font-size:13px; margin-bottom:8px;">FENNESSEY COMEAU GROUP</div>
-      <div>RE/MAX HALLMARK FIRST GROUP REALTY LTD.</div>
+      <div style="color:#ffffff; font-weight:700; letter-spacing:2px; font-size:13px; margin-bottom:8px;">${displayTeamName.toUpperCase()}</div>
+      <div>${brokerageName || ''}</div>
       <div style="margin-top:10px;">
         <a href="${unsubscribeLink}" style="color:#d22630; text-decoration:underline;">Unsubscribe</a>
       </div>

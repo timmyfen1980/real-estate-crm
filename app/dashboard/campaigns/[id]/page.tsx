@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import EmailPreviewModal from '@/components/email/EmailPreviewModal'
 import { buildEmailTemplate, buildNewsletterEmail } from '@/lib/emailTemplates'
 
@@ -115,7 +115,9 @@ const [contactSearch, setContactSearch] = useState('')
 
 const [enrolling, setEnrolling] = useState(false)
 
-  const isNewsletterCampaign = campaignId === NEWSLETTER_CAMPAIGN_ID
+  const isNewsletterCampaign =
+    campaignId === NEWSLETTER_CAMPAIGN_ID || campaign?.audience === 'newsletter'
+  const isFcNewsletter = campaignId === NEWSLETTER_CAMPAIGN_ID
 
   const [issueStatus, setIssueStatus] =
     useState<NewsletterIssueStatus | null>(null)
@@ -240,13 +242,13 @@ setAvailableContacts(filteredAvailable)
       } = await supabase.auth.getUser()
 
       if (user) {
+        const membership = await getActiveMembership(supabase, user.id)
+        const effectiveUserId = await resolveEffectiveUserId(supabase, user.id, membership)
         const { data: profile } = await supabase
           .from('profiles')
           .select('*')
-          .eq('id', user.id)
+          .eq('id', effectiveUserId)
           .single()
-
-        const membership = await getActiveMembership(supabase, user.id)
 
         let accountData = null
 
@@ -426,6 +428,45 @@ const handlePreview = async (sequence: Sequence) => {
   if (!agent || !account) return
 
   if (isNewsletterCampaign) {
+    if (!isFcNewsletter) {
+      // Another account's Monthly Issue: the same template and
+      // system, rendered with THAT account's identity — its name,
+      // info email, phone, hero image and the owner's photo. No FC
+      // artwork or names anywhere.
+      let ownerPhoto = ''
+      if (account?.owner_user_id) {
+        const { data: op } = await supabase
+          .from('profiles')
+          .select('agent_photo_url')
+          .eq('id', account.owner_user_id)
+          .single()
+        ownerPhoto = op?.agent_photo_url || ''
+      }
+      const nlTeamName = account?.team_name || account?.name || ''
+      const html = buildNewsletterEmail({
+        content: sequence.body_html,
+        firstName: 'John',
+        headline: sequence.subject,
+        teamName: nlTeamName,
+        teamEmail: account?.info_email || '',
+        teamPhone: account?.office_phone || '',
+        brokerageName:
+          account?.brokerage_name || 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
+        brokerageLogoUrl: account?.brokerage_logo_url || '',
+        unsubscribeLink: `${process.env.NEXT_PUBLIC_SITE_URL}/api/unsubscribe?contact_id=test`,
+        ctaLink: sequence.cta_link || null,
+        ctaText: sequence.cta_text || null,
+        heroImageUrl: account?.email_header_image_url || undefined,
+        teamPhotoUrl: ownerPhoto || undefined,
+        byline: `BY ${nlTeamName.toUpperCase()}`,
+      })
+      setPreviewHtml(html)
+      setPreviewDisplayHtml(html)
+      setPreviewSubject(sequence.subject)
+      setPreviewOpen(true)
+      return
+    }
+
     // Preview the REAL newsletter design — the same template the
     // processor sends subscribers (Tim, 2026-10-22) — not the
     // standard drip wrapper. The design references its hero + team

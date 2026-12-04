@@ -6,6 +6,7 @@ import {
   PLATFORM_ACCOUNT_ID,
   getActiveMembership,
   getSwitchableAccounts,
+  resolveEffectiveUserId,
   setActiveAccountId,
 } from '@/lib/currentAccount'
 import type { AccountMembership } from '@/lib/currentAccount'
@@ -98,22 +99,6 @@ const [emailsOpen, setEmailsOpen] = useState(false)
       }
 
       setUserEmail(user.email || null)
-      const { data: profile } = await supabase
-  .from('profiles')
-  .select('full_name, agent_photo_url')
-  .eq('id', user.id)
-  .single()
-
-if (profile?.full_name) {
-  setUserName(profile.full_name)
-  const parts = profile.full_name.split(' ')
-  const initials = parts.map((p: string) => p[0]).join('').toUpperCase()
-  setUserInitials(initials)
-}
-
-if (profile?.agent_photo_url) {
-  setUserPhotoUrl(profile.agent_photo_url)
-}
 
       // Multi-account: the ACTIVE account (stored preference, else
       // the owned account, else the first membership) drives
@@ -129,6 +114,33 @@ if (profile?.agent_photo_url) {
 
       setAccountId(membership.account_id)
 setUserRole(membership.role)
+
+      // VIEW PARITY: personalization (header identity, production,
+      // badges) follows the EFFECTIVE user — the account owner when
+      // the viewer is stepped into an account that isn't theirs, so
+      // Tim inside Joan Rogers' account sees exactly what Joan sees.
+      const effectiveUserId = await resolveEffectiveUserId(
+        supabase,
+        user.id,
+        membership
+      )
+
+      const { data: profile } = await supabase
+  .from('profiles')
+  .select('full_name, agent_photo_url')
+  .eq('id', effectiveUserId)
+  .single()
+
+if (profile?.full_name) {
+  setUserName(profile.full_name)
+  const parts = profile.full_name.split(' ')
+  const initials = parts.map((p: string) => p[0]).join('').toUpperCase()
+  setUserInitials(initials)
+}
+
+if (profile?.agent_photo_url) {
+  setUserPhotoUrl(profile.agent_photo_url)
+}
 
       // 🔹 Active account branding (sidebar header, production bar,
       // browser tab title) — from the account's own row.
@@ -151,7 +163,7 @@ setUserRole(membership.role)
   .from('deals')
   .select('deal_type')
   .eq('account_id', membership.account_id)
-  .eq('assigned_user_id', user.id)
+  .eq('assigned_user_id', effectiveUserId)
   .in('status', ['Sold Firm', 'Closed'])
   .gte('created_at', startOfYear)
 
@@ -228,7 +240,7 @@ if (teamClosed) {
 // the Tasks page's Team view.
 query = query
   .eq('account_id', membership.account_id)
-  .eq('assigned_user_id', user.id)
+  .eq('assigned_user_id', effectiveUserId)
 
 const { count } = await query
 
@@ -251,7 +263,7 @@ const { data: attentionLeads } = await supabase
   .from('leads')
   .select('id, contact_id')
   .eq('account_id', membership.account_id)
-  .eq('assigned_user_id', user.id)
+  .eq('assigned_user_id', effectiveUserId)
   .not('status', 'in', '("Client","Closed","Lost")')
   .or(
     `status.eq.New,next_followup_date.lte.${_todayStr},and(next_followup_date.is.null,created_at.lt.${_staleCutoff})`
@@ -307,7 +319,7 @@ setNewLeadsCount(leadBadgeCount)
         // Per-person (Tim, 2026-10-21): the badge counts the signed-in
         // user's OWN due tasks, owner included — the Tasks page itself
         // still shows the whole team with names.
-        pendingQuery = pendingQuery.eq('assigned_user_id', user.id)
+        pendingQuery = pendingQuery.eq('assigned_user_id', effectiveUserId)
 
         const { count: pendingTasks } = await pendingQuery
         outstandingTasks = pendingTasks || 0
@@ -542,7 +554,7 @@ const handleLogout = async () => {
                 </span>
               </Link>
 
-              {userRole === 'owner' && (
+              {isPlatformAccount && userRole === 'owner' && (
                 <Link href="/dashboard/email-health" className={navItemClass('/dashboard/email-health')}>
                   <span className="flex items-center gap-3">
                     <Activity className={iconClass} />
@@ -551,7 +563,7 @@ const handleLogout = async () => {
                 </Link>
               )}
 
-              {userRole === 'owner' && (
+              {isPlatformAccount && userRole === 'owner' && (
                 <Link href="/dashboard/email-cleanup" className={navItemClass('/dashboard/email-cleanup')}>
                   <span className="flex items-center gap-3">
                     <Eraser className={iconClass} />

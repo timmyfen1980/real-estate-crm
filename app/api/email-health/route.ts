@@ -2,6 +2,9 @@
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { PLATFORM_ACCOUNT_ID, resolveActiveMembership } from '@/lib/currentAccount';
 
 const resend = new Resend(process.env.RESEND_FULL_API_KEY || process.env.RESEND_API_KEY);
 const supabase = createClient(
@@ -9,8 +12,40 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
+// Email Health reads the platform's shared Resend account (the FC
+// Group's sends) — it is platform-account only. Any other account
+// gets a 403, never the platform's delivery data.
+async function requirePlatformAccount(): Promise<NextResponse | null> {
+  const cookieStore = await cookies();
+  const supabaseAuth = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { cookies: { get(name: string) { return cookieStore.get(name)?.value; } } }
+  );
+  const {
+    data: { user },
+  } = await supabaseAuth.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
+  }
+  const membership = await resolveActiveMembership(
+    supabaseAuth,
+    user.id,
+    cookieStore.get('fc_active_account_id')?.value
+  );
+  if (!membership || membership.account_id !== PLATFORM_ACCOUNT_ID) {
+    return NextResponse.json(
+      { error: 'Email Health is only available in the Fennessey Comeau Group account.' },
+      { status: 403 }
+    );
+  }
+  return null;
+}
+
 export async function GET() {
   try {
+    const denied = await requirePlatformAccount();
+    if (denied) return denied;
     if (!process.env.RESEND_FULL_API_KEY) {
       return NextResponse.json({
         error: 'Full-access Resend API key not configured.'

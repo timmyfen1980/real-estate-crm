@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // /api/admin/task-engine — deal-date auto-task engine.
 // Auth: Bearer REA_AGENT_SECRET.
-// POST { action: 'sync' } -> for every deal in the FC account with an
+// POST { action: 'sync' } -> for every deal in EVERY account with an
 // active/firm status (Active / Sold Conditional / Sold Firm — never
 // Closed) that carries a closing_date, make sure the closing milestone
 // tasks exist:
@@ -193,22 +193,13 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
-  if (!authorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
-  }
+async function syncOneAccount(
+  supabase: SupabaseClient,
+  accountId: string,
+  todayStr: string,
+  cutoffStr: string
+): Promise<any> {
   try {
-    const body = await req.json().catch(() => ({}));
-    if (!body || body.action !== 'sync') {
-      return NextResponse.json(
-        { error: "Body must be { action: 'sync' }." },
-        { status: 400 }
-      );
-    }
-
-    const supabase = db();
-    const todayStr = torontoDateString(new Date());
-    const cutoffStr = addDays(todayStr, -1);
 
     // Do-not-contact set (Tim, 2026-11-10): contacts flagged
     // do_not_contact never get follow-up tasks or drip check-ins, and
@@ -218,7 +209,7 @@ export async function POST(req: NextRequest) {
       const { data: dncRows } = await supabase
         .from('contacts')
         .select('id')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .eq('do_not_contact', true);
       for (const r of dncRows || []) dncContactIds.add(r.id);
     } catch {
@@ -236,7 +227,7 @@ export async function POST(req: NextRequest) {
       const { data: ownerRow2 } = await supabase
         .from('account_users')
         .select('user_id')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .eq('role', 'owner')
         .limit(1)
         .maybeSingle();
@@ -246,7 +237,7 @@ export async function POST(req: NextRequest) {
       const { data: openLeads } = await supabase
         .from('leads')
         .select('id, first_name, last_name, contact_id, assigned_user_id, last_contacted_at, created_at, working_with_realtor')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .not('status', 'in', '("Client","Closed","Lost")');
       const leadList = (openLeads || []).filter((l: any) => !!l.contact_id);
       const cIds: string[] = [];
@@ -280,7 +271,7 @@ export async function POST(req: NextRequest) {
         const { data: recentCheckins } = await supabase
           .from('tasks')
           .select('lead_id, created_at')
-          .eq('account_id', ACCOUNT_ID)
+          .eq('account_id', accountId)
           .eq('source', 'drip_checkin')
           .gte('created_at', since55 + 'T00:00:00Z');
         const recentSet = new Set<string>();
@@ -306,7 +297,7 @@ export async function POST(req: NextRequest) {
           const assignee = l.assigned_user_id || ownerFallback;
           if (!assignee) continue;
           checkins.push({
-            account_id: ACCOUNT_ID,
+            account_id: accountId,
             title:
               'Personal check-in — ' +
               l.first_name +
@@ -344,7 +335,7 @@ export async function POST(req: NextRequest) {
       const { data: realtorLeads } = await supabase
         .from('leads')
         .select('id, contact_id')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .eq('working_with_realtor', true);
       const rIds = (realtorLeads || []).map((r: any) => r.id);
       if (rIds.length > 0) {
@@ -394,7 +385,7 @@ export async function POST(req: NextRequest) {
         const { data: dncLeads } = await supabase
           .from('leads')
           .select('id')
-          .eq('account_id', ACCOUNT_ID)
+          .eq('account_id', accountId)
           .in('contact_id', dncIds);
         const dLeadIds = (dncLeads || []).map((r: any) => r.id);
         if (dLeadIds.length > 0) {
@@ -434,7 +425,7 @@ export async function POST(req: NextRequest) {
       const { data: ownerRow3 } = await supabase
         .from('account_users')
         .select('user_id')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .eq('role', 'owner')
         .limit(1)
         .maybeSingle();
@@ -444,13 +435,13 @@ export async function POST(req: NextRequest) {
       const { data: openLeads2 } = await supabase
         .from('leads')
         .select('id, first_name, last_name, contact_id, assigned_user_id, last_contacted_at, created_at, working_with_realtor')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .not('status', 'in', '("Client","Closed","Lost")');
 
       const { data: busyTasks } = await supabase
         .from('tasks')
         .select('lead_id')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .eq('status', 'pending')
         .in('source', ['lead_followup', 'drip_checkin'])
         .not('lead_id', 'is', null);
@@ -475,7 +466,7 @@ export async function POST(req: NextRequest) {
         const assignee = l.assigned_user_id || owner3;
         if (!assignee) continue;
         followups.push({
-          account_id: ACCOUNT_ID,
+          account_id: accountId,
           title: 'Follow up — ' + l.first_name + ' ' + l.last_name,
           due_date: todayStr,
           priority: 'medium',
@@ -499,10 +490,10 @@ export async function POST(req: NextRequest) {
     const { data: dealData, error: dealError } = await supabase
       .from('deals')
       .select('id, contact_id, property_id, assigned_user_id, status, closing_date')
-      .eq('account_id', ACCOUNT_ID)
+      .eq('account_id', accountId)
       .in('status', ACTIVE_DEAL_STATUSES);
     if (dealError) {
-      return NextResponse.json({
+      return {
         action: 'sync',
         created: 0,
         skipped_existing: 0,
@@ -513,7 +504,7 @@ export async function POST(req: NextRequest) {
           'Deals query failed (' +
           dealError.message +
           '). The deals table most likely has no closing_date column; milestone sync is a no-op until one exists.',
-      });
+      };
     }
 
     const dealRows = ((dealData || []) as DealRow[]).filter(function (d) {
@@ -522,7 +513,7 @@ export async function POST(req: NextRequest) {
     const dealsSeen = dealRows.length;
 
     if (dealsSeen === 0) {
-      return NextResponse.json({
+      return {
         action: 'sync',
         created: 0,
         skipped_existing: 0,
@@ -535,7 +526,7 @@ export async function POST(req: NextRequest) {
         realtor_drips_paused: realtorDripsPaused,
         dnc_tasks_cleared: dncTasksCleared,
         dnc_drips_paused: dncDripsPaused,
-      });
+      };
     }
 
     // Account owner (assignment fallback).
@@ -543,7 +534,7 @@ export async function POST(req: NextRequest) {
     const { data: ownerRow } = await supabase
       .from('account_users')
       .select('user_id')
-      .eq('account_id', ACCOUNT_ID)
+      .eq('account_id', accountId)
       .eq('role', 'owner')
       .limit(1)
       .maybeSingle();
@@ -563,7 +554,7 @@ export async function POST(req: NextRequest) {
       const { data: propertyRows, error: propertyError } = await supabase
         .from('properties')
         .select('id, address')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .in('id', propertyIds);
       if (propertyError) throw propertyError;
       for (const p of propertyRows || []) {
@@ -583,7 +574,7 @@ export async function POST(req: NextRequest) {
       const { data: leadRows, error: leadError } = await supabase
         .from('leads')
         .select('id, contact_id, created_at')
-        .eq('account_id', ACCOUNT_ID)
+        .eq('account_id', accountId)
         .in('contact_id', contactIds)
         .order('created_at', { ascending: false });
       if (leadError) throw leadError;
@@ -598,7 +589,7 @@ export async function POST(req: NextRequest) {
     const { data: existingRows, error: existingError } = await supabase
       .from('tasks')
       .select('title, due_date')
-      .eq('account_id', ACCOUNT_ID)
+      .eq('account_id', accountId)
       .eq('source', 'auto_milestone');
     if (existingError) throw existingError;
     const existingKeys = new Set<string>();
@@ -634,7 +625,7 @@ export async function POST(req: NextRequest) {
         }
         existingKeys.add(key);
         toInsert.push({
-          account_id: ACCOUNT_ID,
+          account_id: accountId,
           title,
           due_date: due,
           priority: m.priority,
@@ -652,7 +643,7 @@ export async function POST(req: NextRequest) {
       if (insertError) throw insertError;
     }
 
-    return NextResponse.json({
+    return {
       action: 'sync',
       created: toInsert.length,
       skipped_existing: skippedExisting,
@@ -665,6 +656,77 @@ export async function POST(req: NextRequest) {
       realtor_drips_paused: realtorDripsPaused,
       dnc_tasks_cleared: dncTasksCleared,
       dnc_drips_paused: dncDripsPaused,
+    };
+  } catch (err: any) {
+    throw err;
+  }
+}
+
+// POST { action: 'sync' } — runs the sync for EVERY account on the
+// platform (the engine used to be pinned to the FC account, so a
+// second account's deals/files never generated their tasks). One
+// account's failure never stops the others. The response keeps the
+// historic top-level totals (summed across accounts) plus a
+// per-account breakdown.
+export async function POST(req: NextRequest) {
+  if (!authorized(req)) {
+    return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+  }
+  try {
+    const body = await req.json().catch(() => ({}));
+    if (!body || body.action !== 'sync') {
+      return NextResponse.json(
+        { error: "Body must be { action: 'sync' }." },
+        { status: 400 }
+      );
+    }
+
+    const supabase = db();
+    const todayStr = torontoDateString(new Date());
+    const cutoffStr = addDays(todayStr, -1);
+
+    const { data: accountRows, error: accountsError } = await supabase
+      .from('accounts')
+      .select('id')
+      .order('created_at', { ascending: true });
+    if (accountsError) throw accountsError;
+
+    const numericKeys = [
+      'created',
+      'skipped_existing',
+      'skipped_past',
+      'deals_seen',
+      'drip_checkins_created',
+      'lead_followups_created',
+      'realtor_tasks_cleared',
+      'realtor_drips_paused',
+      'dnc_tasks_cleared',
+      'dnc_drips_paused',
+    ];
+    const totals: Record<string, number> = {};
+    for (const k of numericKeys) totals[k] = 0;
+
+    const accounts: any[] = [];
+    let closingDateAvailable = false;
+    for (const row of accountRows || []) {
+      const accountId = (row as any).id as string;
+      try {
+        const result = await syncOneAccount(supabase, accountId, todayStr, cutoffStr);
+        accounts.push({ account_id: accountId, ...result });
+        for (const k of numericKeys) {
+          if (typeof result[k] === 'number') totals[k] += result[k];
+        }
+        if (result.closing_date_available) closingDateAvailable = true;
+      } catch (err: any) {
+        accounts.push({ account_id: accountId, error: err.message || 'Sync failed.' });
+      }
+    }
+
+    return NextResponse.json({
+      action: 'sync',
+      ...totals,
+      closing_date_available: closingDateAvailable,
+      accounts,
     });
   } catch (err: any) {
     return NextResponse.json(

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 
 type Contact = {
@@ -93,10 +93,11 @@ const { data: contactData } = await contactQuery
     
 
    
+    const effectiveUserId = await resolveEffectiveUserId(supabase, user.id, membership)
     const { data: views } = await supabase
       .from('saved_contact_views')
       .select('*')
-      .eq('user_id', user.id)
+      .eq('user_id', effectiveUserId)
       .order('created_at', { ascending: false })
 
     setSavedViews(views || [])

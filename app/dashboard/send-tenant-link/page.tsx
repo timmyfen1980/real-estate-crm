@@ -1,14 +1,31 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import { PLATFORM_ACCOUNT_ID, getActiveMembership } from '@/lib/currentAccount';
 
 export default function SendTenantLinkPage() {
+  const [accountChecked, setAccountChecked] = useState(false);
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [property, setProperty] = useState('');
   const [agent, setAgent] = useState('Tim');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  // The tenant pre-screening send runs from the FC team's mailbox —
+  // the page is platform-account only (nav + API route already gate).
+  useEffect(() => {
+    (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const membership = user ? await getActiveMembership(supabase, user.id) : null;
+      setIsPlatformAccount(membership?.account_id === PLATFORM_ACCOUNT_ID);
+      setAccountChecked(true);
+    })();
+  }, []);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -38,6 +55,17 @@ export default function SendTenantLinkPage() {
 
   const inputClass =
     'w-full px-4 py-3 border border-gray-300 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+  if (accountChecked && !isPlatformAccount) {
+    return (
+      <div className="max-w-xl mx-auto p-6">
+        <h1 className="text-2xl font-semibold text-gray-900">Send Tenant Pre-Screening Link</h1>
+        <p className="text-sm text-gray-500 mt-1">
+          This tool is not available in this account.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-xl mx-auto p-6">

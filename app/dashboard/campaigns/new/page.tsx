@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import EmailPreviewModal from '@/components/email/EmailPreviewModal'
 import { buildEmailTemplate } from '@/lib/emailTemplates'
 
@@ -28,15 +28,16 @@ export default function NewCampaignPage() {
 
       if (!user) return
 
-      // profile
+      // account link
+      const membership = await getActiveMembership(supabase, user.id)
+
+      // profile (the account owner's, when switched into another account)
+      const effectiveUserId = await resolveEffectiveUserId(supabase, user.id, membership)
       const { data: profile } = await supabase
         .from('profiles')
         .select('*')
-        .eq('id', user.id)
+        .eq('id', effectiveUserId)
         .single()
-
-      // account link
-      const membership = await getActiveMembership(supabase, user.id)
 
       let acct = null
 

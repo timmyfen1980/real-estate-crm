@@ -1585,6 +1585,19 @@ export async function POST(req: NextRequest) {
     if (!member) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
+    // Platform-account check: Rea's tools all run over the FC
+    // account's data, so a session whose ACTIVE account is another
+    // account (e.g. the admin stepped into Joan Rogers' account)
+    // must not reach her — the widget is already hidden there; this
+    // closes the direct-API path. The agent-secret path (no session
+    // cookie) is Rea's own tooling and is unaffected.
+    const activeAccountCookie = req.cookies.get("fc_active_account_id")?.value;
+    if (activeAccountCookie && activeAccountCookie !== FC_ACCOUNT_ID) {
+      return NextResponse.json(
+        { ok: false, error: "Rea is only available in the Fennessey Comeau Group account." },
+        { status: 403 }
+      );
+    }
     // The CRM project's key was entered as OPEN_PI_KEY — accept both names.
     const openAiKey = process.env.OPENAI_API_KEY || process.env.OPEN_PI_KEY;
     if (!openAiKey) {

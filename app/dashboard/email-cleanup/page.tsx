@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import { PLATFORM_ACCOUNT_ID, getActiveMembership } from '@/lib/currentAccount';
 
 interface PhoneOnlyContact {
   id: string;
@@ -14,8 +16,26 @@ export default function EmailCleanupPage() {
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [accountChecked, setAccountChecked] = useState(false);
+  const [isPlatformAccount, setIsPlatformAccount] = useState(false);
+
+  // Email Cleanup works over the FC account's contact list (via the
+  // agent admin routes) — it only exists in the platform account.
+  useEffect(() => {
+    (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const membership = user ? await getActiveMembership(supabase, user.id) : null;
+      const isFc = membership?.account_id === PLATFORM_ACCOUNT_ID;
+      setIsPlatformAccount(isFc);
+      setAccountChecked(true);
+      if (!isFc) setLoading(false);
+    })();
+  }, []);
 
   useEffect(() => {
+    if (!accountChecked || !isPlatformAccount) return;
     // Use the admin route via a simple fetch — we'll call it server-side
     fetch('/api/admin/phone-only-list')
       .then(r => r.json())
@@ -26,7 +46,7 @@ export default function EmailCleanupPage() {
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, []);
+  }, [accountChecked, isPlatformAccount]);
 
   const saveEmail = async (contactId: string) => {
     const email = (emails[contactId] || '').trim();
@@ -60,6 +80,17 @@ export default function EmailCleanupPage() {
     c.name.toLowerCase().includes(search.toLowerCase()) ||
     c.phone.includes(search)
   );
+
+  if (accountChecked && !isPlatformAccount) {
+    return (
+      <div className="max-w-4xl mx-auto p-6">
+        <h1 className="text-2xl font-semibold text-gray-900">Email Cleanup</h1>
+        <p className="text-sm text-gray-500 mt-1">
+          Email Cleanup is not available in this account.
+        </p>
+      </div>
+    );
+  }
 
   if (loading) return <div className="p-8">Loading contacts...</div>;
 

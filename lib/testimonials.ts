@@ -17,15 +17,33 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { FC_ACCOUNT_ID } from '@/lib/contractorHours';
+import { PLATFORM_ACCOUNT_ID, resolveActiveMembership } from '@/lib/currentAccount';
 
 export { FC_ACCOUNT_ID };
 
+// These two URLs are the FC Group's OWN public pages — FC-account
+// values only. Other accounts must never inherit them: their review
+// links come from their own website (see testimonialsPageUrlFor) or
+// are omitted entirely.
 export const TESTIMONIALS_PAGE_URL = 'https://www.thefcgroup.ca/testimonials';
 export const GOOGLE_REVIEW_URL =
   'https://www.google.com/maps/search/?api=1&query=Fennessey+Comeau+Group+Whitby';
 
+// The public testimonials page for an account: the FC constant for
+// the platform account; another account's own website + /testimonials
+// when it has a website; otherwise null (no link is offered).
+export function testimonialsPageUrlFor(account: {
+  id: string;
+  website_url?: string | null;
+}): string | null {
+  if (account.id === PLATFORM_ACCOUNT_ID) return TESTIMONIALS_PAGE_URL;
+  const site = (account.website_url || '').replace(/\/+$/, '');
+  return site ? `${site}/testimonials` : null;
+}
+
 export interface TestimonialContext {
   userId: string;
+  accountId: string;
   role: string;
   isOwner: boolean;
   supabase: SupabaseClient;
@@ -35,7 +53,9 @@ export type TestimonialAuthResult =
   | { ok: true; ctx: TestimonialContext }
   | { ok: false; response: NextResponse };
 
-// Any FC Group team member (owner or member) may manage testimonials.
+// Any member of the caller's ACTIVE account may manage that
+// account's testimonials — every query is scoped to the active
+// account, so no account ever sees another account's reviews.
 export async function requireTeamAccess(): Promise<TestimonialAuthResult> {
   const cookieStore = await cookies();
   const supabaseAuth = createServerClient(
@@ -53,19 +73,13 @@ export async function requireTeamAccess(): Promise<TestimonialAuthResult> {
     };
   }
 
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  const membership = await resolveActiveMembership(
+    supabaseAuth,
+    user.id,
+    cookieStore.get('fc_active_account_id')?.value
   );
 
-  const { data: membership, error: membershipError } = await supabase
-    .from('account_users')
-    .select('account_id, role')
-    .eq('user_id', user.id)
-    .eq('account_id', FC_ACCOUNT_ID)
-    .single();
-
-  if (membershipError || !membership) {
+  if (!membership?.account_id) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -75,10 +89,16 @@ export async function requireTeamAccess(): Promise<TestimonialAuthResult> {
     };
   }
 
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
+
   return {
     ok: true,
     ctx: {
       userId: user.id,
+      accountId: membership.account_id,
       role: membership.role,
       isOwner: membership.role === 'owner',
       supabase,

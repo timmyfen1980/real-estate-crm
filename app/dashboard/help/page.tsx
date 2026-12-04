@@ -39,6 +39,16 @@ import { TOUR_STEPS } from '@/lib/tourSteps'
 const NAVY = '#0f2a44'
 const RED = '#d22630'
 
+// Modules that describe platform-account (FC) features or team framing —
+// hidden for other accounts, whose Help is the solo-agent version of the
+// guide (matches what those accounts can actually open in the sidebar).
+const PLATFORM_ONLY_MODULE_IDS = new Set([
+  'offers', // Offers workspace is FC-gated
+  'hours-invoicing', // Beth's Hours is FC-gated
+  'getting-around', // describes the team sidebar incl. Email Health/Cleanup + Team toggle
+  'golden-rules', // team standards; points at the FC-only team overlay
+])
+
 const AUDIENCE_FILTERS: { key: HelpAudience | 'everyone'; label: string }[] = [
   { key: 'everyone', label: 'Everyone' },
   { key: 'agent', label: 'Agents' },
@@ -54,10 +64,12 @@ function ModuleCard({
   module,
   open,
   onToggle,
+  canTeach,
 }: {
   module: HelpModule
   open: boolean
   onToggle: () => void
+  canTeach: boolean
 }) {
   return (
     <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
@@ -127,14 +139,16 @@ function ModuleCard({
           )}
 
           <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => askRea(`Teach me: ${module.title}`)}
-              className="inline-flex items-center gap-1.5 text-sm text-white rounded-full px-4 py-2 transition hover:opacity-90"
-              style={{ backgroundColor: RED }}
-            >
-              <GraduationCap size={16} />
-              Teach me this
-            </button>
+            {canTeach && (
+              <button
+                onClick={() => askRea(`Teach me: ${module.title}`)}
+                className="inline-flex items-center gap-1.5 text-sm text-white rounded-full px-4 py-2 transition hover:opacity-90"
+                style={{ backgroundColor: RED }}
+              >
+                <GraduationCap size={16} />
+                Teach me this
+              </button>
+            )}
             <Link
               href={module.link}
               className="inline-flex items-center gap-1.5 text-sm border rounded-full px-4 py-2 transition hover:bg-[#0f2a44] hover:text-white"
@@ -194,12 +208,28 @@ export default function HelpPage() {
       .split(/[^a-z0-9]+/)
       .filter((t) => t.length > 1)
     return HELP_MODULES.filter((m) => {
+      if (!isPlatformAccount && PLATFORM_ONLY_MODULE_IDS.has(m.id)) return false
       if (audience !== 'everyone' && m.audience !== 'all' && m.audience !== audience) return false
       if (!terms.length) return true
       const hay = `${m.title} ${m.summary} ${m.body} ${m.keywords.join(' ')}`.toLowerCase()
       return terms.every((t) => hay.includes(t))
     })
-  }, [query, audience])
+  }, [query, audience, isPlatformAccount])
+
+  // Solo accounts get the agent quick-start only, without the Rea step.
+  const visibleQuickStarts = useMemo(() => {
+    if (isPlatformAccount) return QUICK_STARTS
+    return QUICK_STARTS.filter((qs) => qs.role === 'agent').map((qs) => ({
+      ...qs,
+      steps: qs.steps.filter((s) => !s.label.toLowerCase().includes('rea')),
+    }))
+  }, [isPlatformAccount])
+
+  // What's New entries about the Rea chat don't apply to solo accounts.
+  const visibleWhatsNew = useMemo(() => {
+    if (isPlatformAccount) return WHATS_NEW
+    return WHATS_NEW.filter((w) => !/rea/i.test(`${w.title} ${w.text}`))
+  }, [isPlatformAccount])
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -216,25 +246,39 @@ export default function HelpPage() {
             Help &amp; Training
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            The whole coaching guide, inside the CRM. Read a module here, or tap{' '}
-            <strong>Teach me this</strong> and Rea (bottom-right) walks you through it one step
-            at a time while you do it. You can also just ask Rea any “how do I…” question.
+            {isPlatformAccount ? (
+              <>
+                The whole coaching guide, inside the CRM. Read a module here, or tap{' '}
+                <strong>Teach me this</strong> and Rea (bottom-right) walks you through it one step
+                at a time while you do it. You can also just ask Rea any “how do I…” question.
+              </>
+            ) : (
+              <>
+                Your guide to the CRM — the modules below cover the tools in your sidebar:
+                contacts, leads, tasks, client files, email campaigns, open houses and more.
+                Open a module and follow it step by step.
+              </>
+            )}
           </p>
         </div>
       </div>
 
-      <button
-        onClick={() => askRea('How do I get started? Teach me the golden rules.')}
-        className="inline-flex items-center gap-1.5 text-sm border rounded-full px-4 py-2 mb-8 transition hover:bg-[#0f2a44] hover:text-white"
-        style={{ borderColor: NAVY, color: NAVY }}
-      >
-        <MessageCircle size={15} />
-        Ask Rea instead
-      </button>
+      {isPlatformAccount && (
+        <button
+          onClick={() => askRea('How do I get started? Teach me the golden rules.')}
+          className="inline-flex items-center gap-1.5 text-sm border rounded-full px-4 py-2 mb-8 transition hover:bg-[#0f2a44] hover:text-white"
+          style={{ borderColor: NAVY, color: NAVY }}
+        >
+          <MessageCircle size={15} />
+          Ask Rea instead
+        </button>
+      )}
 
       {/* Guided Tour — the look-and-learn walk through the real CRM
           (lib/tourSteps.ts + app/components/GuidedTour.tsx). Replaced
-          the practice demo on 2026-11-11 at Tim's direction. */}
+          the practice demo on 2026-11-11 at Tim's direction. The tour
+          itself is mounted FC-only, so the section is too. */}
+      {isPlatformAccount && (
       <div className="bg-white border rounded-xl shadow-sm p-5 mb-10">
         <h2 className="text-lg font-bold mb-2 flex items-center gap-2" style={{ color: NAVY }}>
           <GraduationCap size={18} /> Guided Tour — see the whole system in a few minutes
@@ -257,13 +301,14 @@ export default function HelpPage() {
           <ArrowRight size={15} />
         </button>
       </div>
+      )}
 
       {/* Quick start cards */}
       <h2 className="text-lg font-bold mb-3 flex items-center gap-2" style={{ color: NAVY }}>
         <BookOpen size={18} /> Quick Start — by role
       </h2>
       <div className="grid gap-4 md:grid-cols-3 mb-10">
-        {QUICK_STARTS.map((qs) => (
+        {visibleQuickStarts.map((qs) => (
           <div key={qs.role} className="bg-white border rounded-xl shadow-sm p-5">
             <div className="font-semibold" style={{ color: NAVY }}>
               {qs.title}
@@ -303,7 +348,10 @@ export default function HelpPage() {
           />
         </label>
         <div className="flex gap-1.5 flex-wrap">
-          {AUDIENCE_FILTERS.map((f) => (
+          {(isPlatformAccount
+            ? AUDIENCE_FILTERS
+            : AUDIENCE_FILTERS.filter((f) => f.key === 'everyone' || f.key === 'agent')
+          ).map((f) => (
             <button
               key={f.key}
               onClick={() => setAudience(f.key)}
@@ -327,12 +375,14 @@ export default function HelpPage() {
             module={m}
             open={openId === m.id}
             onToggle={() => setOpenId(openId === m.id ? null : m.id)}
+            canTeach={isPlatformAccount}
           />
         ))}
         {modules.length === 0 && (
           <div className="bg-white border rounded-xl p-6 text-sm text-gray-500">
-            No module matches that search. Try fewer words — or ask Rea (bottom-right) in plain
-            language; she searches the same guide.
+            {isPlatformAccount
+              ? 'No module matches that search. Try fewer words — or ask Rea (bottom-right) in plain language; she searches the same guide.'
+              : 'No module matches that search. Try fewer words, or browse the full list above.'}
           </div>
         )}
       </div>
@@ -363,7 +413,7 @@ export default function HelpPage() {
         <Sparkles size={18} /> What&apos;s New
       </h2>
       <div className="space-y-3 mb-10">
-        {WHATS_NEW.map((w, i) => (
+        {visibleWhatsNew.map((w, i) => (
           <div key={i} className="bg-white border rounded-xl shadow-sm p-5">
             <div className="text-xs uppercase tracking-wide text-gray-400">{w.date}</div>
             <div className="font-semibold mt-0.5" style={{ color: NAVY }}>
@@ -376,10 +426,19 @@ export default function HelpPage() {
 
       {/* Still stuck */}
       <div className="rounded-xl border border-dashed p-5 text-sm text-gray-600 leading-relaxed bg-white/60">
-        <strong style={{ color: NAVY }}>Still stuck?</strong> Note the page you were on and what
-        you were trying to do, and contact your team lead — they&apos;ll get you unstuck or pass
-        it along. (A built-in support form will live here later; for now, a message to your team
-        lead with the page name is the fastest route.)
+        <strong style={{ color: NAVY }}>Still stuck?</strong>{' '}
+        {isPlatformAccount ? (
+          <>
+            Note the page you were on and what you were trying to do, and contact your team lead —
+            they&apos;ll get you unstuck or pass it along. (A built-in support form will live here
+            later; for now, a message to your team lead with the page name is the fastest route.)
+          </>
+        ) : (
+          <>
+            Note the page you were on and what you were trying to do, and reach out for support
+            with the page name — that makes it fastest to get you unstuck.
+          </>
+        )}
       </div>
     </div>
   )

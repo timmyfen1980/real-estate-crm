@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { properName } from '@/lib/nameCase'
 
 export default function NewContactPage() {
@@ -60,6 +60,10 @@ export default function NewContactPage() {
 
     if (!membership) return
 
+    // New contacts belong to the account owner's book when working in a
+    // switched (non-home) account, matching what the owner would create.
+    const effectiveUserId = await resolveEffectiveUserId(supabase, user.id, membership)
+
     const { data, error } = await supabase
   .from('contacts')
   .insert([
@@ -82,7 +86,7 @@ export default function NewContactPage() {
         : null,
 
     account_id: membership.account_id,
-    assigned_user_id: user.id
+    assigned_user_id: effectiveUserId
   }
 ])
   .select()

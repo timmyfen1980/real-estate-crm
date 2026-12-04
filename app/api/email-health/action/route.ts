@@ -1,11 +1,43 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { PLATFORM_ACCOUNT_ID, resolveActiveMembership } from '@/lib/currentAccount';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
+
+// These actions delete/fix contacts off the platform's Resend
+// delivery data — platform-account only, same gate as the GET route.
+async function requirePlatformAccount(): Promise<NextResponse | null> {
+  const cookieStore = await cookies();
+  const supabaseAuth = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { cookies: { get(name: string) { return cookieStore.get(name)?.value; } } }
+  );
+  const {
+    data: { user },
+  } = await supabaseAuth.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
+  }
+  const membership = await resolveActiveMembership(
+    supabaseAuth,
+    user.id,
+    cookieStore.get('fc_active_account_id')?.value
+  );
+  if (!membership || membership.account_id !== PLATFORM_ACCOUNT_ID) {
+    return NextResponse.json(
+      { error: 'Email Health is only available in the Fennessey Comeau Group account.' },
+      { status: 403 }
+    );
+  }
+  return null;
+}
 
 // Record an email as dismissed so it doesn't reappear in health checks
 async function dismissEmail(email: string, action: string, notes?: string) {
@@ -26,6 +58,9 @@ async function dismissEmail(email: string, action: string, notes?: string) {
 
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requirePlatformAccount();
+    if (denied) return denied;
+
     const { email, action } = await request.json();
 
     if (!email || !action) {

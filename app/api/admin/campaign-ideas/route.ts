@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // /api/admin/campaign-ideas — Rea feeds the "Ideas from Rea" queue.
 // Auth: Bearer <REDACTED_TOKEN> (same as the other admin routes).
-// POST — insert ONE campaign idea for the FC Group account. play,
+// POST — insert ONE campaign idea for the FC Group account (or for
+// another account when the body names its account_id). play,
 // capture_type and goal are validated against the known sets; the idea
 // starts life as status 'new' and shows on the CRM Lead Campaigns page
 // until Tim builds or dismisses it (or it expires).
@@ -83,11 +84,27 @@ export async function POST(req: NextRequest) {
       expiresAt = d.toISOString();
     }
 
+    // Ideas default to the FC account (the historic behaviour); an
+    // explicit account_id in the body files the idea under that
+    // account instead (e.g. Joan Rogers' queue), after verifying the
+    // account exists.
     const supabase = db();
+    let targetAccountId = ACCOUNT_ID;
+    if (typeof body?.account_id === 'string' && body.account_id.trim()) {
+      const { data: acct } = await supabase
+        .from('accounts')
+        .select('id')
+        .eq('id', body.account_id.trim())
+        .maybeSingle();
+      if (!acct) {
+        return NextResponse.json({ error: 'Unknown account_id.' }, { status: 400 });
+      }
+      targetAccountId = acct.id;
+    }
     const { data, error } = await supabase
       .from('lead_campaign_ideas')
       .insert({
-        account_id: ACCOUNT_ID,
+        account_id: targetAccountId,
         play,
         title,
         subject: cleanText(body?.subject),

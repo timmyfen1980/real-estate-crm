@@ -11,6 +11,7 @@ import {
   stepForMonth,
   torontoMonthWindow,
   isIssueApproved,
+  getNewsletterCampaignIds,
 } from '@/lib/newsletterIssue'
 import { readFileSync } from 'fs'
 import { join } from 'path'
@@ -72,69 +73,26 @@ export async function GET(req: Request) {
     // =====================================
 
     let newsletterSent = 0
+    // All accounts' newsletter campaign ids — the drip pass below
+    // excludes every one of them (the Monthly Issue block owns them).
+    let newsletterCampaignIds: string[] = [NEWSLETTER_CAMPAIGN_ID]
 
     {
       const now = new Date()
       const { year, month } = torontoYearMonth(now)
       const issueKey = issueKeyFor(year, month)
       const issueStep = stepForMonth(month)
-      const approved = await isIssueApproved(supabase, issueKey)
+      // Every account's Monthly Issue campaign (audience 'newsletter')
+      // runs the same model with ITS OWN approval, identity, hero and
+      // sender. The FC campaign's run is unchanged: plain issue keys,
+      // FC identity, CID artwork.
+      newsletterCampaignIds = await getNewsletterCampaignIds(supabase)
 
-      if (!approved) {
-        console.log(
-          `Newsletter issue ${issueKey} is not approved - skipping`
-        )
-      } else {
-        const { data: issueSequence } = await supabase
-          .from('email_sequences')
-          .select('*')
-          .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
-          .eq('step_number', issueStep)
-          .single()
-
-        if (!issueSequence) {
-          console.log(
-            `Newsletter: no sequence found for step ${issueStep}`
-          )
-        } else {
-          // Contacts who already received this issue this month
-          const window = torontoMonthWindow(now)
-          const { data: sentLogs } = await supabase
-            .from('email_logs')
-            .select('contact_id')
-            .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
-            .eq('sequence_id', issueSequence.id)
-            .eq('status', 'sent')
-            .gte('sent_at', window.startIso)
-            .lt('sent_at', window.endIso)
-            .limit(10000)
-
-          const received = new Set(
-            (sentLogs || []).map((l: any) => l.contact_id)
-          )
-
-          // Active enrollments, oldest first (stable order)
-          let enrollments: any[] = []
-          const ordered = await supabase
-            .from('contact_campaigns')
-            .select('id, contact_id, created_at')
-            .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
-            .eq('status', 'active')
-            .order('created_at', { ascending: true })
-            .limit(10000)
-          if (ordered.error) {
-            const fallback = await supabase
-              .from('contact_campaigns')
-              .select('id, contact_id')
-              .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
-              .eq('status', 'active')
-              .limit(10000)
-            enrollments = fallback.data || []
-          } else {
-            enrollments = ordered.data || []
-          }
-
-          // Newsletter artwork (CID attachments, same as before)
+      // FC newsletter artwork (CID attachments) — loaded lazily, only
+      // when the FC campaign actually sends.
+      let fcAttachments: any[] | null = null
+      const getFcAttachments = () => {
+        if (!fcAttachments) {
           const heroB64 = readFileSync(
             join(process.cwd(), 'public', 'email-hero.b64'),
             'utf8'
@@ -143,7 +101,7 @@ export async function GET(req: Request) {
             join(process.cwd(), 'public', 'team-photo.b64'),
             'utf8'
           ).trim()
-          const nlAttachments = [
+          fcAttachments = [
             {
               filename: 'hero.png',
               content: heroB64,
@@ -157,130 +115,238 @@ export async function GET(req: Request) {
               contentId: 'team-photo',
             },
           ]
+        }
+        return fcAttachments
+      }
 
-          for (const enr of enrollments) {
-            if (newsletterSent >= remainingQuota) break
-            if (received.has(enr.contact_id)) continue
+      for (const nlCampaignId of newsletterCampaignIds) {
+        if (newsletterSent >= remainingQuota) break
+        const isFcNewsletter = nlCampaignId === NEWSLETTER_CAMPAIGN_ID
+        const approved = await isIssueApproved(supabase, issueKey, nlCampaignId)
 
-            const { data: contact } = await supabase
-              .from('contacts')
-              .select(
-                'id, email, first_name, assigned_user_id, account_id'
-              )
-              .eq('id', enr.contact_id)
-              .single()
+        if (!approved) {
+          console.log(
+            `Newsletter issue ${issueKey} is not approved for campaign ${nlCampaignId} - skipping`
+          )
+          continue
+        }
 
-            if (!contact || !contact.email) continue
+        const { data: nlCampaign } = await supabase
+          .from('email_campaigns')
+          .select('account_id')
+          .eq('id', nlCampaignId)
+          .single()
+        const nlAccountId = nlCampaign?.account_id as string | undefined
+        if (!nlAccountId) continue
 
-            // Consent flags (newsletter path): never send to
-            // do-not-contact or opted-out contacts.
-            const { data: flags } = await supabase
-              .from('contacts')
-              .select('do_not_contact, email_opt_in, is_deleted')
-              .eq('id', enr.contact_id)
-              .single()
+        const { data: nlAccount } = await supabase
+          .from('accounts')
+          .select(
+            'name, team_name, info_email, office_phone, brokerage_name, brokerage_logo_url, email_header_image_url, owner_user_id'
+          )
+          .eq('id', nlAccountId)
+          .single()
 
-            if (flags?.do_not_contact || flags?.email_opt_in === false || flags?.is_deleted) {
-              console.log(
-                `Newsletter: skipping ${contact.email} (do not contact / opted out)`
-              )
-              continue
-            }
+        // The account owner's photo stands in for the team photo in
+        // the signature card of a non-FC newsletter.
+        let nlOwnerPhoto: string | null = null
+        if (!isFcNewsletter && nlAccount?.owner_user_id) {
+          const { data: ownerProfile } = await supabase
+            .from('profiles')
+            .select('agent_photo_url')
+            .eq('id', nlAccount.owner_user_id)
+            .single()
+          nlOwnerPhoto = ownerProfile?.agent_photo_url || null
+        }
 
-            const { data: sub } = await supabase
-              .from('contact_subscriptions')
-              .select('unsubscribed')
-              .eq('contact_id', enr.contact_id)
-              .single()
+        const { data: issueSequence } = await supabase
+          .from('email_sequences')
+          .select('*')
+          .eq('campaign_id', nlCampaignId)
+          .eq('step_number', issueStep)
+          .single()
 
-            if (sub?.unsubscribed) continue
+        if (!issueSequence) {
+          console.log(
+            `Newsletter: no sequence found for campaign ${nlCampaignId} step ${issueStep}`
+          )
+          continue
+        }
 
-            const { data: account } = await supabase
-              .from('accounts')
-              .select(
-                'team_logo_url, brokerage_logo_url, brokerage_name, team_name'
-              )
-              .eq('id', contact.account_id)
-              .single()
+        // Contacts who already received this issue this month
+        const window = torontoMonthWindow(now)
+        const { data: sentLogs } = await supabase
+          .from('email_logs')
+          .select('contact_id')
+          .eq('campaign_id', nlCampaignId)
+          .eq('sequence_id', issueSequence.id)
+          .eq('status', 'sent')
+          .gte('sent_at', window.startIso)
+          .lt('sent_at', window.endIso)
+          .limit(10000)
 
-            const siteOrigin = new URL(req.url).origin
-            const unsubscribeLink = `${siteOrigin}/api/unsubscribe?contact_id=${enr.contact_id}`
+        const received = new Set(
+          (sentLogs || []).map((l: any) => l.contact_id)
+        )
 
-            const rawContent = issueSequence.body_html.replace(
-              '{{first_name}}',
-              properName(contact.first_name || '')
+        // Active enrollments, oldest first (stable order)
+        let enrollments: any[] = []
+        const ordered = await supabase
+          .from('contact_campaigns')
+          .select('id, contact_id, created_at')
+          .eq('campaign_id', nlCampaignId)
+          .eq('status', 'active')
+          .order('created_at', { ascending: true })
+          .limit(10000)
+        if (ordered.error) {
+          const fallback = await supabase
+            .from('contact_campaigns')
+            .select('id, contact_id')
+            .eq('campaign_id', nlCampaignId)
+            .eq('status', 'active')
+            .limit(10000)
+          enrollments = fallback.data || []
+        } else {
+          enrollments = ordered.data || []
+        }
+
+        const nlAttachments = isFcNewsletter ? getFcAttachments() : []
+
+        let campaignSent = 0
+        for (const enr of enrollments) {
+          if (newsletterSent >= remainingQuota) break
+          if (received.has(enr.contact_id)) continue
+
+          const { data: contact } = await supabase
+            .from('contacts')
+            .select(
+              'id, email, first_name, assigned_user_id, account_id'
             )
+            .eq('id', enr.contact_id)
+            .single()
 
-            const body = buildNewsletterEmail({
-              content: rawContent,
-              firstName: contact.first_name,
-              headline: issueSequence.subject,
-              teamName: 'Fennessey Comeau Group',
-              teamEmail: 'info@thefcgroup.ca',
-              teamPhone: '905 493-7355',
-              brokerageName:
-                'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
-              brokerageLogoUrl: account?.brokerage_logo_url,
-              unsubscribeLink,
-              ctaLink: issueSequence.cta_link || null,
-              ctaText: issueSequence.cta_text || null,
-            })
+          if (!contact || !contact.email) continue
 
-            const { data: sender } = await supabase
-              .from('email_addresses')
-              .select('*')
-              .eq('account_id', contact.account_id)
-              .eq('is_default', true)
-              .single()
+          // Consent flags (newsletter path): never send to
+          // do-not-contact or opted-out contacts.
+          const { data: flags } = await supabase
+            .from('contacts')
+            .select('do_not_contact, email_opt_in, is_deleted')
+            .eq('id', enr.contact_id)
+            .single()
 
-            // Sender: the account's own default sender row wins. The
-            // FC fallback belongs to the FC account only — any other
-            // account without a sender row is not configured to send
-            // and is skipped (never sent under FC's name).
-            const fromEmail = sender
-              ? `${sender.name} <${sender.email}>`
-              : contact.account_id === PLATFORM_ACCOUNT_ID
-                ? 'The FC Group <info@thefcgroup.ca>'
-                : null
-
-            if (!fromEmail) {
-              console.error(
-                `Newsletter skipped for contact ${contact.id}: sending is not configured for this account (no default sender in email_addresses).`
-              )
-              continue
-            }
-
+          if (flags?.do_not_contact || flags?.email_opt_in === false || flags?.is_deleted) {
             console.log(
-              `Sending newsletter "${issueSequence.subject}" to ${contact.email}`
+              `Newsletter: skipping ${contact.email} (do not contact / opted out)`
             )
-            const send = await resend.emails.send({
-              from: fromEmail,
-              to: contact.email,
-              subject: issueSequence.subject,
-              html: body,
-              attachments: nlAttachments,
-            })
+            continue
+          }
 
-            await supabase.from('email_logs').insert({
-              account_id: contact.account_id,
-              contact_id: enr.contact_id,
-              campaign_id: NEWSLETTER_CAMPAIGN_ID,
-              sequence_id: issueSequence.id,
-              subject: issueSequence.subject,
-              body_html: body,
-              sent_at: new Date().toISOString(),
-              status: send?.error ? 'failed' : 'sent',
-              resend_id: send?.data?.id,
-            })
+          const { data: sub } = await supabase
+            .from('contact_subscriptions')
+            .select('unsubscribed')
+            .eq('contact_id', enr.contact_id)
+            .single()
 
-            received.add(enr.contact_id)
-            newsletterSent++
+          if (sub?.unsubscribed) continue
+
+          const siteOrigin = new URL(req.url).origin
+          const unsubscribeLink = `${siteOrigin}/api/unsubscribe?contact_id=${enr.contact_id}`
+
+          const rawContent = issueSequence.body_html.replace(
+            '{{first_name}}',
+            properName(contact.first_name || '')
+          )
+
+          const body = isFcNewsletter
+            ? buildNewsletterEmail({
+                content: rawContent,
+                firstName: contact.first_name,
+                headline: issueSequence.subject,
+                teamName: 'Fennessey Comeau Group',
+                teamEmail: 'info@thefcgroup.ca',
+                teamPhone: '905 493-7355',
+                brokerageName:
+                  'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
+                brokerageLogoUrl: nlAccount?.brokerage_logo_url,
+                unsubscribeLink,
+                ctaLink: issueSequence.cta_link || null,
+                ctaText: issueSequence.cta_text || null,
+              })
+            : buildNewsletterEmail({
+                content: rawContent,
+                firstName: contact.first_name,
+                headline: issueSequence.subject,
+                teamName: nlAccount?.team_name || nlAccount?.name || '',
+                teamEmail: nlAccount?.info_email || '',
+                teamPhone: nlAccount?.office_phone || '',
+                brokerageName:
+                  nlAccount?.brokerage_name ||
+                  'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
+                brokerageLogoUrl: nlAccount?.brokerage_logo_url,
+                unsubscribeLink,
+                ctaLink: issueSequence.cta_link || null,
+                ctaText: issueSequence.cta_text || null,
+                heroImageUrl: nlAccount?.email_header_image_url || undefined,
+                teamPhotoUrl: nlOwnerPhoto || undefined,
+                byline: `BY ${(nlAccount?.team_name || nlAccount?.name || '').toUpperCase()}`,
+              })
+
+          const { data: sender } = await supabase
+            .from('email_addresses')
+            .select('*')
+            .eq('account_id', contact.account_id)
+            .eq('is_default', true)
+            .single()
+
+          // Sender: the account's own default sender row wins. The
+          // FC fallback belongs to the FC account only — any other
+          // account without a sender row is not configured to send
+          // and is skipped (never sent under FC's name).
+          const fromEmail = sender
+            ? `${sender.name} <${sender.email}>`
+            : contact.account_id === PLATFORM_ACCOUNT_ID
+              ? 'The FC Group <info@thefcgroup.ca>'
+              : null
+
+          if (!fromEmail) {
+            console.error(
+              `Newsletter skipped for contact ${contact.id}: sending is not configured for this account (no default sender in email_addresses).`
+            )
+            continue
           }
 
           console.log(
-            `Newsletter issue ${issueKey}: sent ${newsletterSent}`
+            `Sending newsletter "${issueSequence.subject}" to ${contact.email}`
           )
+          const send = await resend.emails.send({
+            from: fromEmail,
+            to: contact.email,
+            subject: issueSequence.subject,
+            html: body,
+            attachments: nlAttachments,
+          })
+
+          await supabase.from('email_logs').insert({
+            account_id: contact.account_id,
+            contact_id: enr.contact_id,
+            campaign_id: nlCampaignId,
+            sequence_id: issueSequence.id,
+            subject: issueSequence.subject,
+            body_html: body,
+            sent_at: new Date().toISOString(),
+            status: send?.error ? 'failed' : 'sent',
+            resend_id: send?.data?.id,
+          })
+
+          received.add(enr.contact_id)
+          newsletterSent++
+          campaignSent++
         }
+
+        console.log(
+          `Newsletter issue ${issueKey} (campaign ${nlCampaignId}): sent ${campaignSent}`
+        )
       }
     }
 
@@ -299,7 +365,7 @@ export async function GET(req: Request) {
         next_send_at
       `)
       .eq('status', 'active')
-      .neq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
+      .not('campaign_id', 'in', `(${newsletterCampaignIds.join(',')})`)
       .lte('next_send_at', new Date().toISOString())
       .order('next_send_at', { ascending: true })
 

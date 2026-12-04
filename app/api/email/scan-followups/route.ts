@@ -36,28 +36,30 @@
 // left the main inbox or its conversation has been replied to; a
 // message still sitting unanswered in the inbox keeps its row open.
 //
-// ANTI-DUPLICATION RULE: the account OWNER is deliberately excluded.
-// The owner's (Tim's) rows keep coming from the long-standing external
+// ANTI-DUPLICATION RULE: the PLATFORM account's owner is deliberately
+// excluded. Tim's rows keep coming from the long-standing external
 // 09:00 scan of his inbox via the outlook-mail connector — if this
 // scanner also wrote his rows, the two sources would fight over the
 // same follow-ups (different message-id formats, constant churn).
 // Everyone else's mailbox has no external scan, so theirs is written
-// here. Unconnected members are skipped silently; when a member
-// connects Outlook (e.g. Beth), the next run covers them with no code
-// change. One user's failure never aborts the others. The response
-// carries per-user COUNTS ONLY — never message content.
+// here — including other accounts' owners, for whom this route is
+// the only scanner. Unconnected members are skipped silently; when a
+// member connects Outlook (e.g. Beth), the next run covers them with
+// no code change. One user's failure never aborts the others. The
+// response carries per-user COUNTS ONLY — never message content.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { msRefreshTokens } from '@/lib/microsoft';
+import { PLATFORM_ACCOUNT_ID } from '@/lib/currentAccount';
 import {
   syncFollowupsForUser,
   isAutomatedSender,
   isMeetingNotice,
 } from '@/lib/emailFollowups';
 
-const ACCOUNT_ID = 'a540905b-7cd7-4dd6-bba0-162c07978bd6';
+const accountId = 'a540905b-7cd7-4dd6-bba0-162c07978bd6';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const WINDOW_DAYS = 7; // candidate window, parity with the owner's scan
 const INBOX_PAGE_CAP = 10; // 10 x 100 = up to 1,000 messages in the window
@@ -156,6 +158,7 @@ async function checkInboxMessage(
 
 interface UserScanResult {
   user_id: string;
+  account_id?: string;
   email: string;
   scanned?: number;
   candidates?: number;
@@ -172,6 +175,7 @@ interface UserScanResult {
 
 async function scanUser(
   supabase: SupabaseClient,
+  accountId: string,
   userId: string,
   conn: any
 ): Promise<UserScanResult> {
@@ -290,7 +294,7 @@ async function scanUser(
   const { data: openRows, error: openError } = await supabase
     .from('email_followups')
     .select('message_id')
-    .eq('account_id', ACCOUNT_ID)
+    .eq('account_id', accountId)
     .eq('user_id', userId)
     .eq('status', 'open');
   if (openError) throw openError;
@@ -318,7 +322,7 @@ async function scanUser(
 
   const counts = await syncFollowupsForUser(
     supabase,
-    ACCOUNT_ID,
+    accountId,
     userId,
     candidates,
     resolvedIds
@@ -341,43 +345,62 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = db();
 
-    const { data: members, error: membersError } = await supabase
-      .from('account_users')
-      .select('user_id, role')
-      .eq('account_id', ACCOUNT_ID);
-    if (membersError) throw membersError;
-
-    const ownerId = (members || []).find((m: any) => m.role === 'owner')?.user_id;
+    // Every account on the platform: each account's connected members
+    // get their follow-ups scanned. The owner exclusion below applies
+    // ONLY to the platform (FC) account — its owner's rows come from
+    // the long-standing external scan, and the two sources would
+    // fight. Any other account's owner has no external scan, so this
+    // route is their only scanner and they are included.
+    const { data: accountRows, error: accountsError } = await supabase
+      .from('accounts')
+      .select('id')
+      .order('created_at', { ascending: true });
+    if (accountsError) throw accountsError;
 
     const users: UserScanResult[] = [];
     let skippedUnconnected = 0;
 
-    for (const member of members || []) {
-      const userId = member.user_id as string;
-      // Anti-duplication: the owner's rows come from the external scan.
-      if (userId === ownerId) continue;
+    for (const accountRow of accountRows || []) {
+      const accountId = (accountRow as any).id as string;
 
-      const { data: conn } = await supabase
-        .from('user_mail_connections')
-        .select(
-          'id, email, refresh_token, access_token, access_expires_at, status'
-        )
-        .eq('user_id', userId)
-        .eq('provider', 'microsoft')
-        .maybeSingle();
-      if (!conn || conn.status !== 'connected' || !conn.refresh_token) {
-        skippedUnconnected++;
-        continue;
-      }
+      const { data: members, error: membersError } = await supabase
+        .from('account_users')
+        .select('user_id, role')
+        .eq('account_id', accountId);
+      if (membersError) throw membersError;
 
-      try {
-        users.push(await scanUser(supabase, userId, conn));
-      } catch (err: any) {
-        users.push({
-          user_id: userId,
-          email: (conn.email as string) || '',
-          error: err.message || 'Scan failed.',
-        });
+      const ownerId = (members || []).find((m: any) => m.role === 'owner')?.user_id;
+      const excludeOwner = accountId === PLATFORM_ACCOUNT_ID;
+
+      for (const member of members || []) {
+        const userId = member.user_id as string;
+        // Anti-duplication (platform account only): the owner's rows
+        // come from the external scan.
+        if (excludeOwner && userId === ownerId) continue;
+
+        const { data: conn } = await supabase
+          .from('user_mail_connections')
+          .select(
+            'id, email, refresh_token, access_token, access_expires_at, status'
+          )
+          .eq('user_id', userId)
+          .eq('provider', 'microsoft')
+          .maybeSingle();
+        if (!conn || conn.status !== 'connected' || !conn.refresh_token) {
+          skippedUnconnected++;
+          continue;
+        }
+
+        try {
+          const result = await scanUser(supabase, accountId, userId, conn);
+          users.push({ account_id: accountId, ...result } as UserScanResult);
+        } catch (err: any) {
+          users.push({
+            user_id: userId,
+            email: (conn.email as string) || '',
+            error: err.message || 'Scan failed.',
+          } as UserScanResult);
+        }
       }
     }
 

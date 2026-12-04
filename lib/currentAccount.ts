@@ -261,3 +261,29 @@ export async function resolveActiveMembership(
   if (!userId) return null;
   return resolveWithAdmin(supabase, userId, preferredId);
 }
+
+// The EFFECTIVE user for display personalization (view parity): when
+// the viewer is stepped into an account they do not belong to — the
+// platform admin inside a client account like Joan Rogers', where the
+// membership is synthesized — everything personal (header name/photo,
+// production bar, badges, dashboard scoping) must resolve to the
+// ACCOUNT OWNER, so the admin sees exactly what the owner sees. A real
+// member of the account always sees their own perspective. Display
+// only: writes keep recording the real signed-in user. The approved
+// Aidan/Beth View-as will reuse this helper with an explicit override.
+export async function resolveEffectiveUserId(
+  supabase: SupabaseClient,
+  userId: string,
+  membership: AccountMembership | null
+): Promise<string> {
+  if (!membership?.account_id) return userId;
+  if (membership.account_owner_user_id === userId) return userId;
+  const { data } = await supabase
+    .from('account_users')
+    .select('user_id')
+    .eq('account_id', membership.account_id)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (data) return userId;
+  return membership.account_owner_user_id || userId;
+}

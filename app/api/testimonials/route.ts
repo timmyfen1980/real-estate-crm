@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Testimonials manager route (session auth; any FC Group team member).
+// Testimonials manager route (session auth; any member of the
+// caller's ACTIVE account — data is scoped to that account).
 // GET  /api/testimonials — every testimonial, newest first.
 // POST /api/testimonials — actions:
 //   { action: 'create', author_name, author_label, rating, body, source }
@@ -9,7 +10,7 @@
 //   { action: 'delete', id }
 
 import { NextRequest, NextResponse } from 'next/server';
-import { FC_ACCOUNT_ID, requireTeamAccess } from '@/lib/testimonials';
+import { requireTeamAccess } from '@/lib/testimonials';
 
 const SELECT =
   'id, author_name, author_label, rating, body, source, status, social_url, created_at, updated_at';
@@ -23,7 +24,7 @@ export async function GET() {
     const { data, error } = await ctx.supabase
       .from('testimonials')
       .select(SELECT)
-      .eq('account_id', FC_ACCOUNT_ID)
+      .eq('account_id', ctx.accountId)
       .order('created_at', { ascending: false });
     if (error) throw error;
 
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
       const { data, error } = await ctx.supabase
         .from('testimonials')
         .insert({
-          account_id: FC_ACCOUNT_ID,
+          account_id: ctx.accountId,
           author_name: authorName.slice(0, 120),
           author_label: String(body.author_label || '').trim().slice(0, 120) || null,
           rating,
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
       const { error } = await ctx.supabase
         .from('testimonials')
         .update({ status, updated_at: new Date().toISOString() })
-        .eq('account_id', FC_ACCOUNT_ID)
+        .eq('account_id', ctx.accountId)
         .eq('id', id);
       if (error) throw error;
       return NextResponse.json({ ok: true });
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
           social_url: String(body.social_url || '').slice(0, 500) || null,
           updated_at: new Date().toISOString(),
         })
-        .eq('account_id', FC_ACCOUNT_ID)
+        .eq('account_id', ctx.accountId)
         .eq('id', id);
       if (error) throw error;
       return NextResponse.json({ ok: true });
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
       const { error } = await ctx.supabase
         .from('testimonials')
         .delete()
-        .eq('account_id', FC_ACCOUNT_ID)
+        .eq('account_id', ctx.accountId)
         .eq('id', id);
       if (error) throw error;
       return NextResponse.json({ ok: true });

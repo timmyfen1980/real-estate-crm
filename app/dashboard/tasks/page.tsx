@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import TaskModal from '@/app/components/TaskModal'
@@ -28,6 +28,7 @@ export default function TasksPage() {
   const [profiles, setProfiles] = useState<Record<string, string>>({})
   const [isOwner, setIsOwner] = useState(false)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  const [effectiveUserId, setEffectiveUserId] = useState<string | null>(null)
   const [taskModalOpen, setTaskModalOpen] = useState(false)
   const [taskMode, setTaskMode] = useState<'create' | 'edit'>('create')
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
@@ -54,6 +55,9 @@ export default function TasksPage() {
     const owner = membership.role === 'owner'
     setIsOwner(owner)
     setCurrentUserId(user.id)
+    // Display scoping follows the account owner when switched into a
+    // non-home account, so the view matches the owner's own session.
+    setEffectiveUserId(await resolveEffectiveUserId(supabase, user.id, membership))
 
     // Smart task: an unapproved newsletter issue pins a task for the owner.
     // Driven purely by the live approval state — no task row is stored,
@@ -251,7 +255,7 @@ export default function TasksPage() {
   const visibleTasks =
     isOwner && viewScope === 'mine'
       ? tasks.filter(function (t) {
-          return t.assigned_user_id === currentUserId
+          return t.assigned_user_id === effectiveUserId
         })
       : tasks
 
@@ -605,7 +609,7 @@ export default function TasksPage() {
             task={selectedTask}
             onClose={closeModal}
             onSaved={loadTasks}
-            currentUserId={currentUserId}
+            currentUserId={effectiveUserId}
             isOwner={isOwner}
             leadId={null}
           />

@@ -11,8 +11,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
+import { PLATFORM_ACCOUNT_ID, resolveActiveMembership } from "@/lib/currentAccount";
 
-const FC_ACCOUNT_ID = "a540905b-7cd7-4dd6-bba0-162c07978bd6";
+const FC_ACCOUNT_ID = PLATFORM_ACCOUNT_ID;
 
 function serviceClient() {
   return createClient(
@@ -21,9 +22,12 @@ function serviceClient() {
   );
 }
 
-async function authorized(req: NextRequest): Promise<boolean> {
+// Resolves to the account whose team directory the caller may see:
+// the agent secret acts on the FC account (Rea tooling); a session
+// caller gets their ACTIVE account's directory.
+async function authorizedAccount(req: NextRequest): Promise<string | null> {
   const token = (req.headers.get("authorization") || "").replace("Bearer ", "").trim();
-  if (token && token === process.env.REA_AGENT_SECRET) return true;
+  if (token && token === process.env.REA_AGENT_SECRET) return FC_ACCOUNT_ID;
   const cookieStore = await cookies();
   const supabaseAuth = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -39,27 +43,26 @@ async function authorized(req: NextRequest): Promise<boolean> {
   const {
     data: { user },
   } = await supabaseAuth.auth.getUser();
-  if (!user) return false;
-  const { data } = await serviceClient()
-    .from("account_users")
-    .select("user_id")
-    .eq("account_id", FC_ACCOUNT_ID)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  return !!data;
+  if (!user) return null;
+  const membership = await resolveActiveMembership(
+    supabaseAuth,
+    user.id,
+    cookieStore.get("fc_active_account_id")?.value
+  );
+  return membership?.account_id || null;
 }
 
-async function teamMembers() {
+async function teamMembers(accountId: string) {
   const supabase = serviceClient();
   const { data: members, error } = await supabase
     .from("account_users")
     .select("user_id, role")
-    .eq("account_id", FC_ACCOUNT_ID);
+    .eq("account_id", accountId);
   if (error) throw new Error(error.message);
   const ids = (members || []).map((m: any) => m.user_id);
   const { data: profiles } = await supabase
     .from("profiles")
-    .select("id, full_name, phone")
+    .select("id, full_name, phone, email")
     .in("id", ids);
   const byId = new Map((profiles || []).map((p: any) => [p.id, p]));
   return (members || []).map((m: any) => ({
@@ -67,15 +70,17 @@ async function teamMembers() {
     role: m.role,
     name: byId.get(m.user_id)?.full_name || "",
     phone: byId.get(m.user_id)?.phone || "",
+    email: byId.get(m.user_id)?.email || "",
   }));
 }
 
 export async function GET(req: NextRequest) {
   try {
-    if (!(await authorized(req))) {
+    const accountId = await authorizedAccount(req);
+    if (!accountId) {
       return NextResponse.json({ ok: false, error: "Not authorized." }, { status: 401 });
     }
-    return NextResponse.json({ ok: true, team: await teamMembers() });
+    return NextResponse.json({ ok: true, team: await teamMembers(accountId) });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: e?.message || "Team lookup failed." }, { status: 500 });
   }
@@ -83,7 +88,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    if (!(await authorized(req))) {
+    const accountId = await authorizedAccount(req);
+    if (!accountId) {
       return NextResponse.json({ ok: false, error: "Not authorized." }, { status: 401 });
     }
     const body = await req.json();
@@ -92,13 +98,13 @@ export async function POST(req: NextRequest) {
     if (!userId || !phone) {
       return NextResponse.json({ ok: false, error: "Need user_id and phone." }, { status: 400 });
     }
-    const team = await teamMembers();
+    const team = await teamMembers(accountId);
     if (!team.some((t) => t.user_id === userId)) {
       return NextResponse.json({ ok: false, error: "That user is not on this team." }, { status: 400 });
     }
     const { error } = await serviceClient().from("profiles").update({ phone }).eq("id", userId);
     if (error) throw new Error(error.message);
-    return NextResponse.json({ ok: true, team: await teamMembers() });
+    return NextResponse.json({ ok: true, team: await teamMembers(accountId) });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: e?.message || "Could not save the phone number." }, { status: 500 });
   }
