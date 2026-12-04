@@ -34,8 +34,13 @@ import {
 
 // Rea (agent secret) access — lets Rea regenerate campaign creative
 // after design-standard changes without a dashboard session. Resolves
-// to the account owner's context.
-async function agentContext(req: NextRequest): Promise<any | null> {
+// to the account owner's context — of the account that OWNS the
+// campaign in the route id, so the secret works for any account's
+// campaigns, not just whichever owner row comes first.
+async function agentContext(
+  req: NextRequest,
+  campaignId: string
+): Promise<any | null> {
   const auth = req.headers.get('authorization') || '';
   if (
     !process.env.REA_AGENT_SECRET ||
@@ -47,10 +52,23 @@ async function agentContext(req: NextRequest): Promise<any | null> {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
-  const { data } = await supabase
+  let accountId: string | null = null;
+  if (isUuid(campaignId)) {
+    const { data: camp } = await supabase
+      .from('lead_campaigns')
+      .select('account_id')
+      .eq('id', campaignId)
+      .maybeSingle();
+    accountId = camp?.account_id || null;
+  }
+  const owners = supabase
     .from('account_users')
     .select('account_id, user_id')
-    .eq('role', 'owner')
+    .eq('role', 'owner');
+  const { data } = await (accountId
+    ? owners.eq('account_id', accountId)
+    : owners
+  )
     .limit(1)
     .maybeSingle();
   if (!data) return null;
@@ -84,14 +102,14 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const agentCtx = await agentContext(req);
+    const { id } = await params;
+    const agentCtx = await agentContext(req, id);
     const auth = agentCtx
       ? { ok: true as const, ctx: agentCtx }
       : await requireLeadCampaignAccess();
     if (!auth.ok) return auth.response;
     const { ctx } = auth;
     const supabase = ctx.supabase;
-    const { id } = await params;
     if (!isUuid(id)) {
       return NextResponse.json(
         { error: 'Invalid campaign id.' },
