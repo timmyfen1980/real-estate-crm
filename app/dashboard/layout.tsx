@@ -63,6 +63,7 @@ const [userRole, setUserRole] = useState<string | null>(null)
 // account's brand.
 const [brandName, setBrandName] = useState<string>('')
 const [brandLogo, setBrandLogo] = useState<string | null>(null)
+const [brandHeadshot, setBrandHeadshot] = useState<string | null>(null)
 const isPlatformAccount = accountId === PLATFORM_ACCOUNT_ID
 const [memberships, setMemberships] = useState<AccountMembership[]>([])
 
@@ -152,6 +153,7 @@ if (profile?.agent_photo_url) {
       if (acct) {
         setBrandName(acct.team_name || acct.name || '')
         setBrandLogo(acct.team_logo_url || acct.logo_url || null)
+        setBrandHeadshot(acct.logo_url || null)
         document.title = `${acct.team_name || acct.name || 'CRM'} · CRM`
       }
 
@@ -430,17 +432,33 @@ const handleLogout = async () => {
       {/* Sidebar */}
       <aside className="w-64 bg-white border-r flex flex-col">
         <div className="px-6 h-[72px] border-b flex items-center gap-3">
-  {brandLogo && (
+  {!isPlatformAccount && brandHeadshot ? (
     <>
+      {/* Solo accounts: headshot + name as real text — never the
+          text lockup image (it duplicates the name and truncates). */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={brandLogo}
+        src={brandHeadshot}
         alt={brandName}
-        className="h-12 w-auto shrink-0"
+        className="h-11 w-11 rounded-full object-cover shrink-0"
       />
+      <span className="text-sm font-bold leading-tight text-[#0f2a44] min-w-0">{brandName}</span>
+    </>
+  ) : (
+    <>
+      {brandLogo && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={brandLogo}
+            alt={brandName}
+            className="h-12 w-auto shrink-0"
+          />
+        </>
+      )}
+      <span className="text-sm font-bold leading-tight text-[#0f2a44]">{brandName}</span>
     </>
   )}
-  <span className="text-sm font-bold leading-tight text-[#0f2a44]">{brandName}</span>
 </div>
 
         <nav className="px-4 py-6 space-y-1">

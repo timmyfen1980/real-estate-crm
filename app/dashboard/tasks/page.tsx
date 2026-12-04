@@ -35,6 +35,7 @@ export default function TasksPage() {
   const [newsletterTask, setNewsletterTask] = useState<string | null>(null)
   const [showAllCompleted, setShowAllCompleted] = useState(false)
   const [viewScope, setViewScope] = useState<'mine' | 'team'>('mine')
+  const [showScopeToggle, setShowScopeToggle] = useState(false)
   const [followUpLeadId, setFollowUpLeadId] = useState<string | null>(null)
 
   const loadTasks = async () => {
@@ -54,6 +55,26 @@ export default function TasksPage() {
     const accountId = membership.account_id
     const owner = membership.role === 'owner'
     setIsOwner(owner)
+
+    // Mine/Team toggle only exists where a team does: the account
+    // must have team_enabled AND more than one member. Solo accounts
+    // (e.g. Joan Rogers') never render it — the view is simply their
+    // tasks. Same team_enabled/member-count pattern as the layout's
+    // Team Production bar gate.
+    try {
+      const { data: acctRow } = await supabase
+        .from('accounts')
+        .select('team_enabled')
+        .eq('id', accountId)
+        .maybeSingle()
+      const { count: memberTotal } = await supabase
+        .from('account_users')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_id', accountId)
+      setShowScopeToggle(!!acctRow?.team_enabled && (memberTotal || 0) > 1)
+    } catch {
+      setShowScopeToggle(false)
+    }
     setCurrentUserId(user.id)
     // Display scoping follows the account owner when switched into a
     // non-home account, so the view matches the owner's own session.
@@ -481,7 +502,7 @@ export default function TasksPage() {
             </div>
 
             <div className="flex items-center gap-3">
-              {isOwner && (
+              {isOwner && showScopeToggle && (
                 <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                   <button
                     onClick={() => setViewScope('mine')}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership } from '@/lib/currentAccount'
+import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import TeamIdentityCard from '@/app/components/TeamIdentityCard'
 
@@ -44,6 +44,13 @@ const [userRole, setUserRole] = useState<string | null>(null)
   const [msBusy, setMsBusy] = useState(false)
   const [msTesting, setMsTesting] = useState(false)
   const [msTest, setMsTest] = useState<any>(null)
+  // VIEW PARITY (zero exceptions): when the viewer is switched into a
+  // non-home account, this page renders the ACCOUNT OWNER's profile
+  // and mailbox state — exactly what the owner sees. Credential-
+  // binding actions (connect / disconnect / test, and profile saves
+  // against the wrong login) are suppressed in that view.
+  const [switchedView, setSwitchedView] = useState(false)
+  const [effectiveUserId, setEffectiveUserId] = useState<string | null>(null)
 
   useEffect(() => {
     const loadData = async () => {
@@ -69,11 +76,16 @@ const [userRole, setUserRole] = useState<string | null>(null)
       setAccountId(membership.account_id)
 setUserRole(membership.role)
 
+      const effId = await resolveEffectiveUserId(supabase, user.id, membership)
+      const isSwitched = effId !== user.id
+      setEffectiveUserId(effId)
+      setSwitchedView(isSwitched)
+
      // 🔥 Load agent-level data from profiles
 const { data: profile } = await supabase
   .from('profiles')
-  .select('full_name, agent_photo_url, phone')
-  .eq('id', (await supabase.auth.getUser()).data.user?.id)
+  .select('full_name, agent_photo_url, phone, email')
+  .eq('id', effId)
   .single()
 const { data: account } = await supabase
   .from('accounts')
@@ -83,6 +95,11 @@ const { data: account } = await supabase
   .eq('id', membership.account_id)
   .maybeSingle()
 if (profile) {
+  if (isSwitched) {
+    // Display identity = the account owner's, not the signed-in login's.
+    setEmail(profile.email || '')
+    setFullName(profile.full_name || '')
+  }
   const loaded = {
     name: profile.full_name || '',
     brokerage: '',
@@ -113,6 +130,25 @@ if (account) {
 setOriginalData(loaded)
 }
 
+      // Mailbox connection state: in switched view show the OWNER's
+      // connection (read from user_mail_connections), never the
+      // signed-in login's /api/microsoft/status.
+      if (isSwitched) {
+        try {
+          const { data: conn } = await supabase
+            .from('user_mail_connections')
+            .select('email')
+            .eq('user_id', effId)
+            .eq('account_id', membership.account_id)
+            .maybeSingle()
+          setMsConnected(!!conn)
+          setMsEmail(conn?.email || '')
+        } catch {
+          setMsConnected(false)
+          setMsEmail('')
+        }
+      }
+
       setLoading(false)
     }
 
@@ -123,6 +159,17 @@ setOriginalData(loaded)
   useEffect(() => {
     const loadMs = async () => {
       try {
+        // Switched-in view: the owner's mailbox state is loaded by
+        // loadData — this endpoint reports the SIGNED-IN login's
+        // mailbox and must not overwrite the owner's display.
+        const {
+          data: { user: msUser },
+        } = await supabase.auth.getUser()
+        if (msUser) {
+          const msMembership = await getActiveMembership(supabase, msUser.id)
+          const msEffId = await resolveEffectiveUserId(supabase, msUser.id, msMembership)
+          if (msEffId !== msUser.id) return
+        }
         const res = await fetch('/api/microsoft/status')
         const data = await res.json()
         if (data && data.ok) {
@@ -271,7 +318,7 @@ const { error: updateError } = await supabase
     agent_photo_url: newLogoUrl,
     phone: phone,
   })
-  .eq('id', user.id)
+  .eq('id', switchedView && effectiveUserId ? effectiveUserId : user.id)
 
 if (updateError) {
   console.error('PROFILE UPDATE ERROR:', updateError)
@@ -523,6 +570,7 @@ const renderHeroImageBlock = () => (
                   <p className="text-sm font-medium">Connected</p>
                   <p className="text-sm text-gray-500">{msEmail}</p>
                 </div>
+                {!switchedView && (
                 <button
                   type="button"
                   onClick={handleMsDisconnect}
@@ -531,8 +579,14 @@ const renderHeroImageBlock = () => (
                 >
                   {msBusy ? 'Disconnecting…' : 'Disconnect'}
                 </button>
+                )}
               </div>
 
+              {switchedView ? (
+                <p className="text-sm text-gray-500">
+                  Mailbox connections can only be managed by the account owner.
+                </p>
+              ) : (
               <button
                 type="button"
                 onClick={handleMsTest}
@@ -541,6 +595,7 @@ const renderHeroImageBlock = () => (
               >
                 {msTesting ? 'Pulling from your mailbox…' : 'Test the connection'}
               </button>
+              )}
 
               {msTest && !msTest.ok && (
                 <p className="text-sm mt-6">
@@ -577,8 +632,12 @@ const renderHeroImageBlock = () => (
                 </div>
               )}
             </div>
+          ) : switchedView ? (
+            <p className="text-sm text-gray-500">
+              Not connected. Mailbox connections can only be managed by the account owner.
+            </p>
           ) : (
-            <button
+<button
               type="button"
               onClick={() => {
                 window.location.href = '/api/microsoft/connect'

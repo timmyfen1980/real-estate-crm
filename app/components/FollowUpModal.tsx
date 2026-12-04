@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { PLATFORM_ACCOUNT_ID } from '@/lib/currentAccount'
 
 type TemplateKey =
   | 'open_house'
@@ -35,12 +36,14 @@ type LeadInfo = {
   contact_id: string | null
   working_with_realtor: boolean | null
   realtor_name: string | null
+  account_id: string | null
 }
 
 function buildTemplate(
   key: TemplateKey,
   lead: LeadInfo,
-  address: string | null
+  address: string | null,
+  identityName: string = 'the Fennessey Comeau Group'
 ): { subject: string; body: string } {
   switch (key) {
     case 'open_house': {
@@ -130,7 +133,7 @@ Feel free to pass it along to your realtor, or reach out if you'd like any detai
     case 'intro': {
       return {
         subject: 'Thanks for reaching out',
-        body: `Thanks for getting in touch — I appreciate you thinking of the Fennessey Comeau Group.
+        body: `Thanks for getting in touch — I appreciate you thinking of ${identityName}.
 
 I'd love to hear a bit more about what you're looking for and your timing. Even a short call helps me point you in the right direction.
 
@@ -163,6 +166,10 @@ export default function FollowUpModal({
   const [lead, setLead] = useState<LeadInfo | null>(null)
   const [address, setAddress] = useState<string | null>(null)
   const [templateKey, setTemplateKey] = useState<TemplateKey>('general')
+  // Display identity for template copy: the lead's own account
+  // (team_name || account name). The FC account keeps its exact
+  // long-standing wording.
+  const [identityName, setIdentityName] = useState('the Fennessey Comeau Group')
   const [suggestedKey, setSuggestedKey] = useState<TemplateKey>('general')
   const [to, setTo] = useState('')
   const [subject, setSubject] = useState('')
@@ -177,7 +184,7 @@ export default function FollowUpModal({
       const { data: leadData } = await supabase
         .from('leads')
         .select(
-          'id, first_name, last_name, email, status, deal_type, property_id, contact_id, working_with_realtor, realtor_name'
+          'id, first_name, last_name, email, status, deal_type, property_id, contact_id, working_with_realtor, realtor_name, account_id'
         )
         .eq('id', leadId)
         .single()
@@ -191,6 +198,20 @@ export default function FollowUpModal({
       const info = leadData as LeadInfo
       setLead(info)
       setTo(info.email || '')
+
+      let identity = 'the Fennessey Comeau Group'
+      if (info.account_id && info.account_id !== PLATFORM_ACCOUNT_ID) {
+        const { data: acctRow } = await supabase
+          .from('accounts')
+          .select('team_name, name')
+          .eq('id', info.account_id)
+          .maybeSingle()
+        const acctIdentity = acctRow?.team_name || acctRow?.name
+        if (acctIdentity) {
+          identity = acctIdentity
+          setIdentityName(acctIdentity)
+        }
+      }
 
       let addr: string | null = null
       if (info.property_id) {
@@ -230,7 +251,7 @@ export default function FollowUpModal({
 
       setSuggestedKey(key)
       setTemplateKey(key)
-      const t = buildTemplate(key, info, addr)
+      const t = buildTemplate(key, info, addr, identity)
       setSubject(t.subject)
       setBodyText(t.body)
       setLoading(false)
@@ -242,7 +263,7 @@ export default function FollowUpModal({
   const pickTemplate = (key: TemplateKey) => {
     if (!lead) return
     setTemplateKey(key)
-    const t = buildTemplate(key, lead, address)
+    const t = buildTemplate(key, lead, address, identityName)
     setSubject(t.subject)
     setBodyText(t.body)
   }

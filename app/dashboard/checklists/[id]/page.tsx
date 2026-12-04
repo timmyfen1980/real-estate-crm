@@ -31,6 +31,10 @@ export default function ClientFileDetailPage() {
   const [idSending, setIdSending] = useState(false);
   const [idSentTo, setIdSentTo] = useState('');
   const [copied, setCopied] = useState(false);
+  // Designated-rep prefill for the agreement prep modals: the ACTIVE
+  // account's owner, name + their real RECO title — never a hardcoded
+  // person. Loaded in loadData from the file's account.
+  const [defaultDesignatedRep, setDefaultDesignatedRep] = useState('');
   const [showContact, setShowContact] = useState(false);
   const [showDeal, setShowDeal] = useState(false);
   const [showOptional, setShowOptional] = useState<Record<string, boolean>>({});
@@ -121,6 +125,28 @@ export default function ClientFileDetailPage() {
     }
     setFile(fileData as ClientFile);
     setActiveTab((fileData as ClientFile).checklist_types[0] || null);
+    // Account owner drives the designated-rep prefill (name + title).
+    try {
+      const { data: acctRow } = await supabase
+        .from('accounts')
+        .select('owner_user_id')
+        .eq('id', (fileData as ClientFile).account_id)
+        .maybeSingle();
+      if (acctRow?.owner_user_id) {
+        const { data: ownerProfile } = await supabase
+          .from('profiles')
+          .select('full_name, title')
+          .eq('id', acctRow.owner_user_id)
+          .maybeSingle();
+        if (ownerProfile?.full_name) {
+          setDefaultDesignatedRep(
+            `${ownerProfile.full_name}, ${ownerProfile.title || 'Sales Representative'}`
+          );
+        }
+      }
+    } catch {
+      // Fail quiet: the modal field stays editable and blank.
+    }
     if ((fileData as ClientFile).crm_contact_id) {
       const { data: cData } = await supabase
         .from('contacts')
@@ -265,7 +291,7 @@ export default function ClientFileDetailPage() {
     })();
     setRepPrep({
       kind: repKindHere,
-      designatedRep: 'Tim Fennessey, Salesperson',
+      designatedRep: defaultDesignatedRep,
       termStart: today,
       termEnd: end,
       commPct: '2.5',
@@ -330,7 +356,7 @@ export default function ClientFileDetailPage() {
     })();
     setLstPrep({
       kind: listingKindHere,
-      designatedRep: 'Tim Fennessey, Salesperson',
+      designatedRep: defaultDesignatedRep,
       termStart: today,
       termEnd: end,
       price: (fPrice || '').replace(/[$,]/g, ''),

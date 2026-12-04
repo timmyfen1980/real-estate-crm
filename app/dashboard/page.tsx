@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
+import { PLATFORM_ACCOUNT_ID, getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
@@ -147,7 +147,7 @@ export default function Dashboard() {
     )
     setCurrentUserId(effectiveUserId)
     setNewHereDismissed(
-      window.localStorage.getItem(`fc-newhere-dismissed-${user.id}`) === '1'
+      window.localStorage.getItem(`fc-newhere-dismissed-${effectiveUserId}`) === '1'
     )
 
     // Email follow-ups (per user): the signed-in user's own unreplied
@@ -172,7 +172,10 @@ export default function Dashboard() {
 
     // Ready-for-review count (fail-quiet): packages Beth has assembled
     // and handed over, waiting in the Offers list for an agent to check.
-    try {
+    // PLATFORM ACCOUNT ONLY: /api/offers/packages is FC-pinned — in any
+    // other account this fetch would leak FC package counts into that
+    // account's dashboard.
+    if (accountIdValue === PLATFORM_ACCOUNT_ID) try {
       const pkgRes = await fetch('/api/offers/packages')
       const pkgData = await pkgRes.json()
       if (pkgData?.ok && Array.isArray(pkgData.packages)) {
@@ -187,8 +190,9 @@ export default function Dashboard() {
     // Beth's Training (owner only, fail-quiet): exercises Beth has
     // completed that Tim has not reviewed yet — powers the banner
     // under the header so a review pops up instead of waiting to be
-    // discovered on the training page.
-    if (owner) {
+    // discovered on the training page. PLATFORM ACCOUNT ONLY:
+    // /api/training is FC-pinned (Beth's training lives there).
+    if (owner && accountIdValue === PLATFORM_ACCOUNT_ID) {
       try {
         const tRes = await fetch('/api/training')
         const tData = await tRes.json()
