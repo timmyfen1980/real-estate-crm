@@ -506,19 +506,23 @@ const handleLogout = async () => {
             </span>
           </Link>
 
+          {isPlatformAccount && (
           <Link href="/dashboard/offers" className={navItemClass('/dashboard/offers')}>
             <span className="flex items-center gap-3">
               <FolderOpen className={iconClass} />
               <span>Offers</span>
             </span>
           </Link>
+          )}
 
+          {isPlatformAccount && (
           <Link href="/dashboard/offers/new" className={navItemClass('/dashboard/offers/new')}>
             <span className="flex items-center gap-3">
               <FileText className={iconClass} />
               <span>Prepare an Offer</span>
             </span>
           </Link>
+          )}
 
           <button
             type="button"
@@ -866,7 +870,16 @@ const handleLogout = async () => {
 )}
         <main className="flex-1 p-6 overflow-y-auto">
 
-  {children}
+  {pathname?.startsWith('/dashboard/offers') && !isPlatformAccount ? (
+    <div className="max-w-3xl">
+      <h1 className="text-2xl font-semibold text-gray-900">Offers</h1>
+      <p className="text-sm text-gray-500 mt-2">
+        The offers workspace is not available in this account yet.
+      </p>
+    </div>
+  ) : (
+    children
+  )}
 
 </main>
 
