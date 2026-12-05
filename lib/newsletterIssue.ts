@@ -332,6 +332,16 @@ export async function getIssueStatus(
     const row = (seqs || []).find((s) => s.step_number === step);
     return row ? row.subject : null;
   };
+  // A month whose step has NO sequence row in this campaign is not
+  // an issue at all — there is nothing to approve or send. (Joan's
+  // December step was removed outright on 2026-12-04 so her
+  // newsletter starts in January; without this check the status
+  // engine kept queuing December as an undecided issue and pinned
+  // an approval task for a month that does not exist in her
+  // campaign.) Such months are treated exactly like skipped issues:
+  // they never enter the decision queue and never pin.
+  const stepExists = (step: number): boolean =>
+    (seqs || []).some((s) => s.step_number === step);
 
   const [curApproval, skippedIssues] = await Promise.all([
     getIssueApproval(supabase, curKey, campaignId),
@@ -378,7 +388,9 @@ export async function getIssueStatus(
       approved: approval.approved,
       approved_at: approval.approved_at,
       approved_by: approval.approved_by,
-      skipped: skippedIssues.includes(approvalKeyFor(campaignId, key)),
+      skipped:
+        skippedIssues.includes(approvalKeyFor(campaignId, key)) ||
+        !stepExists(step),
     };
     if (approval.error) info.approval_error = approval.error;
     return info;
