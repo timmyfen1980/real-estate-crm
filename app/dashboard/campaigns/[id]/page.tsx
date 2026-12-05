@@ -7,6 +7,11 @@ import { supabase } from '@/lib/supabaseClient'
 import { getActiveMembership, resolveEffectiveUserId } from '@/lib/currentAccount'
 import EmailPreviewModal from '@/components/email/EmailPreviewModal'
 import { buildEmailTemplate, buildNewsletterEmail } from '@/lib/emailTemplates'
+import {
+  getEnrollmentOutlooks,
+  fmtOutlookDay,
+  type EnrollmentOutlook,
+} from '@/lib/dripOutlook'
 
 type Campaign = {
   id: string
@@ -104,6 +109,7 @@ export default function CampaignDetailPage() {
 
   const [account, setAccount] = useState<any>(null)
   const [campaignContacts, setCampaignContacts] = useState<CampaignContact[]>([])
+  const [outlooks, setOutlooks] = useState<Record<string, EnrollmentOutlook>>({})
 
   const [showEnrollModal, setShowEnrollModal] = useState(false)
 
@@ -211,6 +217,24 @@ const [enrolling, setEnrolling] = useState(false)
 
 setCampaignContacts(
   ((campaignContactsData || []) as unknown as CampaignContact[])
+)
+// Real per-contact outlook for the Current Step / Next Send columns
+// (shared logic in lib/dripOutlook.ts — for the newsletter the raw
+// current_step / next_send_at are frozen at enrollment and must
+// never be printed; Tim, 2026-12-05).
+setOutlooks(
+  await getEnrollmentOutlooks(
+    supabase,
+    ((campaignContactsData || []) as any[]).map((item: any) => ({
+      id: item.id,
+      contact_id: item.contact_id,
+      campaign_id: campaignId,
+      status: item.status,
+      current_step: item.current_step,
+      next_send_at: item.next_send_at,
+    })),
+    { [campaignId]: campaignData?.audience || null }
+  )
 )
 const enrolledIds =
   (campaignContactsData || []).map(
@@ -907,15 +931,45 @@ const handlePreview = async (sequence: Sequence) => {
 
     <td className="px-6 py-5">
       <div className="inline-flex items-center rounded-full bg-blue-100 text-blue-700 px-3 py-1 text-sm font-medium">
-        Email {item.current_step}
+        {isNewsletterCampaign ? 'Monthly issue' : `Email ${item.current_step}`}
       </div>
     </td>
 
     <td className="px-6 py-5 text-sm text-gray-700">
 
-      {item.next_send_at
-        ? new Date(item.next_send_at).toLocaleDateString()
-        : 'Completed'}
+      {isNewsletterCampaign ? (
+        item.status === 'completed' ? (
+          'Completed'
+        ) : item.status === 'active' &&
+          outlooks[item.id] &&
+          outlooks[item.id].issues.length > 0 ? (
+          <>
+            <div>Next: {outlooks[item.id].issues[0]}</div>
+            {outlooks[item.id].issues[1] && (
+              <div className="text-xs text-gray-500">
+                then {outlooks[item.id].issues[1]}
+              </div>
+            )}
+          </>
+        ) : (
+          '—'
+        )
+      ) : (
+        <>
+          <div>
+            {item.next_send_at &&
+            (!outlooks[item.id] || outlooks[item.id].hasNextStep)
+              ? new Date(item.next_send_at).toLocaleDateString()
+              : 'Completed'}
+          </div>
+          {item.status === 'active' &&
+            outlooks[item.id]?.following.map(f => (
+              <div key={f.step} className="text-xs text-gray-500">
+                Step {f.step} ~{fmtOutlookDay(f.dateIso)}
+              </div>
+            ))}
+        </>
+      )}
 
     </td>
 

@@ -6,6 +6,11 @@ import { supabase } from '@/lib/supabaseClient'
 import { getActiveMembership } from '@/lib/currentAccount'
 import { properName } from '@/lib/nameCase'
 import { ChevronDown } from 'lucide-react'
+import {
+  getEnrollmentOutlooks,
+  fmtOutlookDay,
+  type EnrollmentOutlook,
+} from '@/lib/dripOutlook'
 
 type Contact = {
   id: string
@@ -100,6 +105,7 @@ type ContactCampaign = {
     id: string
     name: string
     type: string | null
+    audience: string | null
   }
 }
 
@@ -156,6 +162,40 @@ const [taskError, setTaskError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [campaigns, setCampaigns] = useState<any[]>([])
 const [contactCampaigns, setContactCampaigns] = useState<any[]>([])
+const [outlooks, setOutlooks] = useState<Record<string, EnrollmentOutlook>>({})
+
+// What will ACTUALLY go out next per enrollment (shared logic in
+// lib/dripOutlook.ts — the newsletter's frozen next_send_at must
+// never be printed; Tim, 2026-12-05). Recomputed whenever the
+// enrollment list changes (load, pause/resume, add/remove).
+useEffect(() => {
+  if (!contactId || contactCampaigns.length === 0) {
+    setOutlooks({})
+    return
+  }
+  let cancelled = false
+  const audience: Record<string, string | null> = {}
+  const rows = contactCampaigns.map((c: any) => {
+    const camp = Array.isArray(c.email_campaigns)
+      ? c.email_campaigns[0]
+      : c.email_campaigns
+    audience[c.campaign_id] = camp?.audience || null
+    return {
+      id: c.id,
+      contact_id: contactId,
+      campaign_id: c.campaign_id,
+      status: c.status,
+      current_step: c.current_step,
+      next_send_at: c.next_send_at,
+    }
+  })
+  getEnrollmentOutlooks(supabase, rows as any, audience).then(r => {
+    if (!cancelled) setOutlooks(r)
+  })
+  return () => {
+    cancelled = true
+  }
+}, [contactCampaigns, contactId])
 const [showCampaignModal, setShowCampaignModal] = useState(false)
 const [selectedCampaign, setSelectedCampaign] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
@@ -345,7 +385,8 @@ const { data: assignedCampaigns } = await supabase
     email_campaigns (
       id,
       name,
-      type
+      type,
+      audience
     )
   `)
   .eq('contact_id', contactId)
@@ -838,7 +879,8 @@ const assignCampaign = async () => {
       email_campaigns (
         id,
         name,
-        type
+        type,
+        audience
       )
     `)
     .eq('contact_id', contactId)
@@ -1891,6 +1933,10 @@ const handleSave = async () => {
           ? c.email_campaigns[0]
           : c.email_campaigns
 
+      const outlook = outlooks[c.id]
+      const isNewsletter =
+        campaign?.audience === 'newsletter' || outlook?.isNewsletter
+
       return (
 
         <div
@@ -1922,19 +1968,46 @@ const handleSave = async () => {
 
               <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
 
-                <div>
-                  Step {c.current_step}
-                </div>
+                {isNewsletter ? (
 
-                <div>
-                  •
-                </div>
+                  <div>
+                    {c.status === 'active' && outlook && outlook.issues.length > 0
+                      ? `Next: ${outlook.issues[0]}` +
+                        (outlook.issues[1]
+                          ? ` · then ${outlook.issues[1]}`
+                          : '')
+                      : 'Monthly issue'}
+                  </div>
 
-                <div>
-                  {c.next_send_at
-                    ? `Next Email ${new Date(c.next_send_at).toLocaleDateString()}`
-                    : 'Sequence Complete'}
-                </div>
+                ) : (
+
+                  <>
+
+                    <div>
+                      Step {c.current_step}
+                    </div>
+
+                    <div>
+                      •
+                    </div>
+
+                    <div>
+                      {c.next_send_at && (!outlook || outlook.hasNextStep)
+                        ? `Next Email ${new Date(c.next_send_at).toLocaleDateString()}`
+                        : 'Sequence Complete'}
+                      {c.status === 'active' && outlook
+                        ? outlook.following
+                            .map(
+                              f =>
+                                ` · Step ${f.step} ~${fmtOutlookDay(f.dateIso)}`
+                            )
+                            .join('')
+                        : ''}
+                    </div>
+
+                  </>
+
+                )}
 
               </div>
 

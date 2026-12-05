@@ -6,6 +6,7 @@ import { getActiveMembership } from '@/lib/currentAccount'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FollowUpModal from '@/app/components/FollowUpModal'
 import { properName } from '@/lib/nameCase'
+import { getEnrollmentOutlooks } from '@/lib/dripOutlook'
 
 type Lead = {
   id: string
@@ -30,6 +31,13 @@ type DripInfo = {
   current_step: number
   total_steps: number | null
   next_send_at: string | null
+  // Real outlook from lib/dripOutlook.ts: for the newsletter the
+  // frozen step/next_send_at are meaningless — show the next issues
+  // the contact has not received instead (no step numbers).
+  is_newsletter?: boolean
+  issues?: string[]
+  has_next_step?: boolean
+  following?: { step: number; dateIso: string }[]
 }
 
 
@@ -167,7 +175,7 @@ const { data: leadData } = await query.order('created_at', {
 
       const { data: enrollData } = await supabase
         .from('contact_campaigns')
-        .select('contact_id, campaign_id, current_step, next_send_at')
+        .select('id, contact_id, campaign_id, status, current_step, next_send_at')
         .in('contact_id', contactIds)
         .eq('status', 'active')
 
@@ -175,12 +183,14 @@ const { data: leadData } = await query.order('created_at', {
         const campaignIds = [...new Set(enrollData.map(e => e.campaign_id))]
         const { data: campaignData } = await supabase
           .from('email_campaigns')
-          .select('id, name')
+          .select('id, name, audience')
           .in('id', campaignIds)
 
         const campaignNames: Record<string, string> = {}
+        const campaignAudience: Record<string, string | null> = {}
         campaignData?.forEach(c => {
           campaignNames[c.id] = c.name
+          campaignAudience[c.id] = (c as any).audience || null
         })
 
         const { data: seqData } = await supabase
@@ -194,6 +204,7 @@ const { data: leadData } = await query.order('created_at', {
         })
 
         const dripMap: Record<string, DripInfo> = {}
+        const chosenEnrollments: any[] = []
         enrollData.forEach(e => {
           if (!dripMap[e.contact_id]) {
             dripMap[e.contact_id] = {
@@ -202,6 +213,24 @@ const { data: leadData } = await query.order('created_at', {
               total_steps: totals[e.campaign_id] || null,
               next_send_at: e.next_send_at || null,
             }
+            chosenEnrollments.push(e)
+          }
+        })
+        // Real outlook for the shown enrollment per contact (shared
+        // logic — newsletter shows upcoming issues, never the frozen
+        // step/date; Tim, 2026-12-05).
+        const outlookMap = await getEnrollmentOutlooks(
+          supabase,
+          chosenEnrollments as any,
+          campaignAudience
+        )
+        chosenEnrollments.forEach(e => {
+          const o = outlookMap[e.id]
+          if (o && dripMap[e.contact_id]) {
+            dripMap[e.contact_id].is_newsletter = o.isNewsletter
+            dripMap[e.contact_id].issues = o.issues
+            dripMap[e.contact_id].has_next_step = o.hasNextStep
+            dripMap[e.contact_id].following = o.following
           }
         })
         setDripByContact(dripMap)
@@ -350,9 +379,23 @@ useEffect(() => {
       return `Personal check-in due — on ${drip.campaign_name} drip, no contact in ${since}d`
     }
     if (drip) {
+      if (drip.is_newsletter) {
+        return `On ${drip.campaign_name} drip${
+          drip.issues && drip.issues.length > 0
+            ? ` · Next: ${drip.issues[0]}` +
+              (drip.issues[1] ? ` · then ${drip.issues[1]}` : '')
+            : ''
+        }`
+      }
       return `On ${drip.campaign_name} drip · Step ${drip.current_step}${
         drip.total_steps ? ' of ' + drip.total_steps : ''
-      }${drip.next_send_at ? ' · next ' + fmtDay(drip.next_send_at) : ''}`
+      }${drip.next_send_at && drip.has_next_step !== false ? ' · next ' + fmtDay(drip.next_send_at) : ''}${
+        drip.following
+          ? drip.following
+              .map(f => ` · Step ${f.step} ~${fmtDay(f.dateIso)}`)
+              .join('')
+          : ''
+      }`
     }
     if (!lead.next_followup_date) {
       return since !== null && since > 14
@@ -679,11 +722,23 @@ const createLead = async () => {
                       {lead.first_name} {lead.last_name}
                       {lead.contact_id && dripByContact[lead.contact_id] && (
                         <span className="ml-2 px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 text-xs font-medium whitespace-nowrap">
-                          📧 {dripByContact[lead.contact_id].campaign_name} · Step{' '}
-                          {dripByContact[lead.contact_id].current_step}
-                          {dripByContact[lead.contact_id].total_steps
-                            ? ` of ${dripByContact[lead.contact_id].total_steps}`
-                            : ''}
+                          {dripByContact[lead.contact_id].is_newsletter ? (
+                            <>
+                              📧 {dripByContact[lead.contact_id].campaign_name}
+                              {dripByContact[lead.contact_id].issues &&
+                              dripByContact[lead.contact_id].issues!.length > 0
+                                ? ` · Next: ${dripByContact[lead.contact_id].issues![0]}`
+                                : ''}
+                            </>
+                          ) : (
+                            <>
+                              📧 {dripByContact[lead.contact_id].campaign_name} · Step{' '}
+                              {dripByContact[lead.contact_id].current_step}
+                              {dripByContact[lead.contact_id].total_steps
+                                ? ` of ${dripByContact[lead.contact_id].total_steps}`
+                                : ''}
+                            </>
+                          )}
                         </span>
                       )}
                     </td>

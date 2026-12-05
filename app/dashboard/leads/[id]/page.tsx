@@ -6,6 +6,11 @@ import { supabase } from '@/lib/supabaseClient'
 import { getActiveMembership } from '@/lib/currentAccount'
 import TaskModal from '@/app/components/TaskModal'
 import FollowUpModal from '@/app/components/FollowUpModal'
+import {
+  getEnrollmentOutlooks,
+  fmtOutlookDay,
+  type EnrollmentOutlook,
+} from '@/lib/dripOutlook'
 
 type Lead = {
   id: string
@@ -109,6 +114,7 @@ const [stopSaving, setStopSaving] = useState(false)
 const [stopSaved, setStopSaved] = useState(false)
 const [stopError, setStopError] = useState<string | null>(null)
 const [enrollments, setEnrollments] = useState<any[]>([])
+const [outlooks, setOutlooks] = useState<Record<string, EnrollmentOutlook>>({})
 const [leadTasks, setLeadTasks] = useState<Task[]>([])
 const [clientFileId, setClientFileId] = useState<string | null>(null)
 const [notLeadOpen, setNotLeadOpen] = useState(false)
@@ -157,17 +163,21 @@ const [selectedTask, setSelectedTask] = useState<Task | null>(null)
 // LOAD DRIP ENROLLMENTS FOR THIS CONTACT
 const { data: enrollData } = await supabase
   .from('contact_campaigns')
-  .select('id, campaign_id, status, current_step, next_send_at')
+  .select('id, contact_id, campaign_id, status, current_step, next_send_at')
   .eq('contact_id', leadData.contact_id)
 
 if (enrollData && enrollData.length > 0) {
   const campIds = [...new Set(enrollData.map(e => e.campaign_id))]
   const { data: campData } = await supabase
     .from('email_campaigns')
-    .select('id, name')
+    .select('id, name, audience')
     .in('id', campIds)
   const campNames: Record<string, string> = {}
-  campData?.forEach(c => { campNames[c.id] = c.name })
+  const campAudience: Record<string, string | null> = {}
+  campData?.forEach(c => {
+    campNames[c.id] = c.name
+    campAudience[c.id] = (c as any).audience || null
+  })
 
   const { data: seqData } = await supabase
     .from('email_sequences')
@@ -182,11 +192,21 @@ if (enrollData && enrollData.length > 0) {
     enrollData.map(e => ({
       ...e,
       campaign_name: campNames[e.campaign_id] || 'Email drip',
+      campaign_audience: campAudience[e.campaign_id] || null,
       total_steps: campTotals[e.campaign_id] || null,
     }))
   )
+  // What will ACTUALLY go out next for each enrollment (newsletter =
+  // the next issues this contact has not received; step drips = the
+  // pending step plus the projected following steps). The raw
+  // next_send_at of a newsletter enrollment is frozen at enrollment
+  // time and must never be printed (Tim, 2026-12-05).
+  setOutlooks(
+    await getEnrollmentOutlooks(supabase, enrollData as any, campAudience)
+  )
 } else {
   setEnrollments([])
+  setOutlooks({})
 }
 
 // LOAD DEAL FOR THIS CONTACT
@@ -1109,14 +1129,41 @@ const toggleEnrollment = async (enrollment: any) => {
             {enrollments.length > 0 && (
               <div className="pt-3 mt-3 border-t">
                 <p className="font-semibold mb-2">Email Drips</p>
-                {enrollments.map(e => (
+                {enrollments.map(e => {
+                  const outlook = outlooks[e.id]
+                  const isNewsletter =
+                    e.campaign_audience === 'newsletter' || outlook?.isNewsletter
+                  return (
                   <p key={e.id} className="text-gray-700 flex items-center gap-2 flex-wrap mb-1">
                     <span>
-                      📧 {e.campaign_name} — Step {e.current_step}
-                      {e.total_steps ? ` of ${e.total_steps}` : ''} · {e.status}
-                      {e.status === 'active' && e.next_send_at
-                        ? ` · next ${new Date(e.next_send_at).toLocaleDateString('en-CA')}`
-                        : ''}
+                      {isNewsletter ? (
+                        <>
+                          📧 {e.campaign_name} —{' '}
+                          {e.status.charAt(0).toUpperCase() + e.status.slice(1)}
+                          {e.status === 'active' && outlook && outlook.issues.length > 0
+                            ? ` · Next: ${outlook.issues[0]}` +
+                              (outlook.issues[1] ? ` · then ${outlook.issues[1]}` : '')
+                            : ''}
+                        </>
+                      ) : (
+                        <>
+                          📧 {e.campaign_name} — Step {e.current_step}
+                          {e.total_steps ? ` of ${e.total_steps}` : ''} · {e.status}
+                          {e.status === 'active' &&
+                          e.next_send_at &&
+                          (!outlook || outlook.hasNextStep)
+                            ? ` · next ${new Date(e.next_send_at).toLocaleDateString('en-CA')}`
+                            : ''}
+                          {e.status === 'active' && outlook
+                            ? outlook.following
+                                .map(
+                                  f =>
+                                    ` · Step ${f.step} ~${fmtOutlookDay(f.dateIso)}`
+                                )
+                                .join('')
+                            : ''}
+                        </>
+                      )}
                     </span>
                     {(e.status === 'active' || e.status === 'paused') && (
                       <button
@@ -1127,7 +1174,8 @@ const toggleEnrollment = async (enrollment: any) => {
                       </button>
                     )}
                   </p>
-                ))}
+                  )
+                })}
               </div>
             )}
             {clientFileId && (
