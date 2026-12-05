@@ -41,6 +41,47 @@ const LIFECYCLE_OPTIONS = [
   'Do Not Contact'
 ]
 
+type SortKey = 'name' | 'email' | 'phone' | 'stage' | 'tags' | 'birthday' | 'anniversary' | 'assigned'
+
+const textVal = (v: string | null | undefined) => (v || '').trim().toLowerCase()
+
+// Name order (Tim, 2026-12-05): first name A–Z; contacts with a blank
+// first name sink to the very bottom in both sort directions; equal
+// first names break by last name A–Z, with a blank last name after a
+// real one within the tie.
+const compareByName = (a: Contact, b: Contact, dir: 1 | -1) => {
+  const aFirst = textVal(a.first_name)
+  const bFirst = textVal(b.first_name)
+  const aLast = textVal(a.last_name)
+  const bLast = textVal(b.last_name)
+  if (!aFirst !== !bFirst) return aFirst ? -1 : 1
+  const cmp =
+    aFirst.localeCompare(bFirst) ||
+    (aLast === bLast ? 0 : !aLast ? 1 : !bLast ? -1 : aLast.localeCompare(bLast))
+  return dir * cmp
+}
+
+// Days from today until the next occurrence of an annual date, or
+// null when there is no usable date. Only the month and day are used:
+// stored years are inconsistent (real birth years mixed with
+// occurrence placeholders), and the point of sorting by Birthday or
+// Anniversary is "whose is coming up next".
+const daysUntilNext = (dateString: string | null): number | null => {
+  if (!dateString) return null
+  const parts = dateString.split('-')
+  if (parts.length !== 3) return null
+  const month = parseInt(parts[1], 10)
+  const day = parseInt(parts[2], 10)
+  if (!month || !day || month < 1 || month > 12 || day < 1 || day > 31) return null
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  let next = new Date(today.getFullYear(), month - 1, day)
+  if (next.getTime() < today.getTime()) {
+    next = new Date(today.getFullYear() + 1, month - 1, day)
+  }
+  return Math.round((next.getTime() - today.getTime()) / 86400000)
+}
+
 export default function ContactsPage() {
   const router = useRouter()
 
@@ -60,9 +101,22 @@ export default function ContactsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [isOwner, setIsOwner] = useState(false)
 
-  // Contacts open in alphabetical order (Tim, 2026-12-04): by last
-  // name, then first name. Clicking the Name header flips A-Z / Z-A.
-  const [nameSortDir, setNameSortDir] = useState<'asc' | 'desc'>('asc')
+  // Contacts open sorted by first name A–Z, blank first names last
+  // (Tim, 2026-12-05). Every column header is clickable: clicking a
+  // new column sorts ascending by it; clicking the active column
+  // flips direction. Birthday and Anniversary sort by next
+  // occurrence (whose is coming up soonest), not the raw stored date.
+  const [sortKey, setSortKey] = useState<SortKey>('name')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortKey(key)
+      setSortDir('asc')
+    }
+  }
 
   const loadData = async () => {
     const { data: { user } } = await supabase.auth.getUser()
@@ -130,22 +184,52 @@ setLoading(false)
   }, [])
 
   const filtered = useMemo(() => {
-    const byName = [...contacts].sort((a, b) => {
-      const aFirst = (a.first_name || '').trim().toLowerCase()
-      const bFirst = (b.first_name || '').trim().toLowerCase()
-      const aLast = (a.last_name || '').trim().toLowerCase()
-      const bLast = (b.last_name || '').trim().toLowerCase()
-      // Sort by first name A–Z (Tim, 2026-12-05). Contacts with a
-      // blank first name sink to the very bottom of the list in both
-      // sort directions; equal first names break by last name A–Z,
-      // with a blank last name after a real one within the tie.
-      if (!aFirst !== !bFirst) return aFirst ? -1 : 1
-      const cmp =
-        aFirst.localeCompare(bFirst) ||
-        (aLast === bLast ? 0 : !aLast ? 1 : !bLast ? -1 : aLast.localeCompare(bLast))
-      return nameSortDir === 'asc' ? cmp : -cmp
+    const dir: 1 | -1 = sortDir === 'asc' ? 1 : -1
+    // Blank values stay at the bottom in both directions; only the
+    // value comparison flips with the direction.
+    const byText = (av: string, bv: string) =>
+      !av !== !bv ? (av ? -1 : 1) : dir * av.localeCompare(bv)
+    const byAnnual = (av: number | null, bv: number | null) =>
+      av === null || bv === null
+        ? av === bv
+          ? 0
+          : av === null
+            ? 1
+            : -1
+        : dir * (av - bv)
+
+    const sorted = [...contacts].sort((a, b) => {
+      let cmp = 0
+      switch (sortKey) {
+        case 'email':
+          cmp = byText(textVal(a.email), textVal(b.email))
+          break
+        case 'phone':
+          cmp = byText(textVal(a.phone), textVal(b.phone))
+          break
+        case 'stage':
+          cmp = byText(textVal(a.lifecycle_stage), textVal(b.lifecycle_stage))
+          break
+        case 'assigned':
+          cmp = byText(textVal(profiles[a.assigned_user_id]), textVal(profiles[b.assigned_user_id]))
+          break
+        case 'tags':
+          cmp = byText(textVal(a.tags?.[0]), textVal(b.tags?.[0]))
+          break
+        case 'birthday':
+          cmp = byAnnual(daysUntilNext(a.birthday), daysUntilNext(b.birthday))
+          break
+        case 'anniversary':
+          cmp = byAnnual(daysUntilNext(a.home_purchase_date), daysUntilNext(b.home_purchase_date))
+          break
+        default:
+          cmp = compareByName(a, b, dir)
+      }
+      // Deterministic finish: name order (ascending), then id.
+      if (cmp === 0 && sortKey !== 'name') cmp = compareByName(a, b, 1)
+      return cmp || a.id.localeCompare(b.id)
     })
-    return byName.filter(c => {
+    return sorted.filter(c => {
       const fullName = `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase()
       const email = (c.email || '').toLowerCase()
       const phone = (c.phone || '').toLowerCase()
@@ -166,7 +250,7 @@ setLoading(false)
 
       return matchesSearch && matchesLifecycle && matchesAssigned && matchesTag
     })
-  }, [contacts, search, lifecycleFilter, assignedFilter, tagFilter, nameSortDir])
+  }, [contacts, search, lifecycleFilter, assignedFilter, tagFilter, sortKey, sortDir, profiles])
 
   const totalPages = Math.ceil(filtered.length / pageSize)
 
@@ -177,7 +261,7 @@ setLoading(false)
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [search, lifecycleFilter, assignedFilter, tagFilter, pageSize, nameSortDir])
+  }, [search, lifecycleFilter, assignedFilter, tagFilter, pageSize, sortKey, sortDir])
 
   const toggleSelect = (id: string) => {
     setSelectedIds(prev =>
@@ -393,20 +477,28 @@ const bulkDelete = async () => {
           <thead className="bg-gray-50 border-b">
             <tr>
               <th className="p-4"></th>
-              <th
-                onClick={() => setNameSortDir(d => (d === 'asc' ? 'desc' : 'asc'))}
-                className="cursor-pointer select-none"
-                title="Sort by name"
-              >
-                Name {nameSortDir === 'asc' ? '↑' : '↓'}
-              </th>
-              <th>Email</th>
-              <th>Phone</th>
-              <th>Stage</th>
-              <th>Tags</th>
-              <th>Birthday</th>
-              <th>Anniversary</th>
-              <th>Assigned</th>
+              {(
+                [
+                  ['name', 'Name'],
+                  ['email', 'Email'],
+                  ['phone', 'Phone'],
+                  ['stage', 'Stage'],
+                  ['tags', 'Tags'],
+                  ['birthday', 'Birthday'],
+                  ['anniversary', 'Anniversary'],
+                  ['assigned', 'Assigned'],
+                ] as [SortKey, string][]
+              ).map(([key, label]) => (
+                <th
+                  key={key}
+                  onClick={() => toggleSort(key)}
+                  className="cursor-pointer select-none"
+                  title={`Sort by ${label}`}
+                >
+                  {label}
+                  {sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
