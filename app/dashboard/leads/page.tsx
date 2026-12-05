@@ -32,10 +32,10 @@ type DripInfo = {
   total_steps: number | null
   next_send_at: string | null
   // Real outlook from lib/dripOutlook.ts: for the newsletter the
-  // frozen step/next_send_at are meaningless — show the next issues
-  // the contact has not received instead (no step numbers).
+  // frozen step/next_send_at are meaningless — the display is binary:
+  // enrolled, with the next issue's month (no step numbers).
   is_newsletter?: boolean
-  issues?: string[]
+  next_issue_month?: string | null
   has_next_step?: boolean
   following?: { step: number; dateIso: string }[]
 }
@@ -228,7 +228,7 @@ const { data: leadData } = await query.order('created_at', {
           const o = outlookMap[e.id]
           if (o && dripMap[e.contact_id]) {
             dripMap[e.contact_id].is_newsletter = o.isNewsletter
-            dripMap[e.contact_id].issues = o.issues
+            dripMap[e.contact_id].next_issue_month = o.nextIssueMonth
             dripMap[e.contact_id].has_next_step = o.hasNextStep
             dripMap[e.contact_id].following = o.following
           }
@@ -381,9 +381,8 @@ useEffect(() => {
     if (drip) {
       if (drip.is_newsletter) {
         return `On ${drip.campaign_name} drip${
-          drip.issues && drip.issues.length > 0
-            ? ` · Next: ${drip.issues[0]}` +
-              (drip.issues[1] ? ` · then ${drip.issues[1]}` : '')
+          drip.next_issue_month
+            ? ` · Next issue: ${drip.next_issue_month}`
             : ''
         }`
       }
@@ -725,9 +724,8 @@ const createLead = async () => {
                           {dripByContact[lead.contact_id].is_newsletter ? (
                             <>
                               📧 {dripByContact[lead.contact_id].campaign_name}
-                              {dripByContact[lead.contact_id].issues &&
-                              dripByContact[lead.contact_id].issues!.length > 0
-                                ? ` · Next: ${dripByContact[lead.contact_id].issues![0]}`
+                              {dripByContact[lead.contact_id].next_issue_month
+                                ? ` · Next issue: ${dripByContact[lead.contact_id].next_issue_month}`
                                 : ''}
                             </>
                           ) : (

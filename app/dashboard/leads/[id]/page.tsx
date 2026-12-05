@@ -9,6 +9,7 @@ import FollowUpModal from '@/app/components/FollowUpModal'
 import {
   getEnrollmentOutlooks,
   fmtOutlookDay,
+  newsletterStoppedLabel,
   type EnrollmentOutlook,
 } from '@/lib/dripOutlook'
 
@@ -163,7 +164,7 @@ const [selectedTask, setSelectedTask] = useState<Task | null>(null)
 // LOAD DRIP ENROLLMENTS FOR THIS CONTACT
 const { data: enrollData } = await supabase
   .from('contact_campaigns')
-  .select('id, contact_id, campaign_id, status, current_step, next_send_at')
+  .select('id, contact_id, campaign_id, status, current_step, next_send_at, completed_at')
   .eq('contact_id', leadData.contact_id)
 
 if (enrollData && enrollData.length > 0) {
@@ -197,10 +198,10 @@ if (enrollData && enrollData.length > 0) {
     }))
   )
   // What will ACTUALLY go out next for each enrollment (newsletter =
-  // the next issues this contact has not received; step drips = the
-  // pending step plus the projected following steps). The raw
-  // next_send_at of a newsletter enrollment is frozen at enrollment
-  // time and must never be printed (Tim, 2026-12-05).
+  // enrolled + the next issue this contact has not received; step
+  // drips = the pending step plus the projected following steps).
+  // The raw next_send_at of a newsletter enrollment is frozen at
+  // enrollment time and must never be printed (Tim, 2026-12-05).
   setOutlooks(
     await getEnrollmentOutlooks(supabase, enrollData as any, campAudience)
   )
@@ -1139,11 +1140,12 @@ const toggleEnrollment = async (enrollment: any) => {
                       {isNewsletter ? (
                         <>
                           📧 {e.campaign_name} —{' '}
-                          {e.status.charAt(0).toUpperCase() + e.status.slice(1)}
-                          {e.status === 'active' && outlook && outlook.issues.length > 0
-                            ? ` · Next: ${outlook.issues[0]}` +
-                              (outlook.issues[1] ? ` · then ${outlook.issues[1]}` : '')
-                            : ''}
+                          {e.status === 'active'
+                            ? 'Enrolled' +
+                              (outlook && outlook.nextIssueMonth
+                                ? ` · Next issue: ${outlook.nextIssueMonth}`
+                                : '')
+                            : newsletterStoppedLabel(e)}
                         </>
                       ) : (
                         <>

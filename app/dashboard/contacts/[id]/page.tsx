@@ -9,6 +9,7 @@ import { ChevronDown } from 'lucide-react'
 import {
   getEnrollmentOutlooks,
   fmtOutlookDay,
+  newsletterStoppedLabel,
   type EnrollmentOutlook,
 } from '@/lib/dripOutlook'
 
@@ -187,6 +188,7 @@ useEffect(() => {
       status: c.status,
       current_step: c.current_step,
       next_send_at: c.next_send_at,
+      completed_at: c.completed_at,
     }
   })
   getEnrollmentOutlooks(supabase, rows as any, audience).then(r => {
@@ -382,6 +384,7 @@ const { data: assignedCampaigns } = await supabase
     status,
     current_step,
     next_send_at,
+    completed_at,
     email_campaigns (
       id,
       name,
@@ -876,6 +879,7 @@ const assignCampaign = async () => {
       status,
       current_step,
       next_send_at,
+      completed_at,
       email_campaigns (
         id,
         name,
@@ -1971,12 +1975,11 @@ const handleSave = async () => {
                 {isNewsletter ? (
 
                   <div>
-                    {c.status === 'active' && outlook && outlook.issues.length > 0
-                      ? `Next: ${outlook.issues[0]}` +
-                        (outlook.issues[1]
-                          ? ` · then ${outlook.issues[1]}`
-                          : '')
-                      : 'Monthly issue'}
+                    {c.status === 'active'
+                      ? outlook && outlook.nextIssueMonth
+                        ? `Next issue: ${outlook.nextIssueMonth}`
+                        : 'Enrolled'
+                      : newsletterStoppedLabel(c)}
                   </div>
 
                 ) : (

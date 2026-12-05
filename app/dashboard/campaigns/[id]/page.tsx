@@ -10,6 +10,7 @@ import { buildEmailTemplate, buildNewsletterEmail } from '@/lib/emailTemplates'
 import {
   getEnrollmentOutlooks,
   fmtOutlookDay,
+  newsletterStoppedLabel,
   type EnrollmentOutlook,
 } from '@/lib/dripOutlook'
 
@@ -38,6 +39,7 @@ type CampaignContact = {
   contact_id: string
   current_step: number
   next_send_at: string | null
+  completed_at: string | null
   status: string
 
   contacts: {
@@ -204,6 +206,7 @@ const [enrolling, setEnrolling] = useState(false)
     contact_id,
     current_step,
     next_send_at,
+    completed_at,
     status,
     contacts (
       first_name,
@@ -232,6 +235,7 @@ setOutlooks(
       status: item.status,
       current_step: item.current_step,
       next_send_at: item.next_send_at,
+      completed_at: item.completed_at,
     })),
     { [campaignId]: campaignData?.audience || null }
   )
@@ -938,21 +942,14 @@ const handlePreview = async (sequence: Sequence) => {
     <td className="px-6 py-5 text-sm text-gray-700">
 
       {isNewsletterCampaign ? (
-        item.status === 'completed' ? (
-          'Completed'
-        ) : item.status === 'active' &&
-          outlooks[item.id] &&
-          outlooks[item.id].issues.length > 0 ? (
-          <>
-            <div>Next: {outlooks[item.id].issues[0]}</div>
-            {outlooks[item.id].issues[1] && (
-              <div className="text-xs text-gray-500">
-                then {outlooks[item.id].issues[1]}
-              </div>
-            )}
-          </>
+        item.status === 'active' ? (
+          outlooks[item.id] && outlooks[item.id].nextIssueMonth ? (
+            `Next issue: ${outlooks[item.id].nextIssueMonth}`
+          ) : (
+            'Enrolled'
+          )
         ) : (
-          '—'
+          newsletterStoppedLabel(item)
         )
       ) : (
         <>

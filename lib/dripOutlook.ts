@@ -7,15 +7,16 @@
 // NEWSLETTER (Monthly Issue model, audience 'newsletter'): the
 // enrollment row's current_step / next_send_at are frozen at enrollment
 // time and are NEVER used or advanced by the sender, so printing them
-// shows a stale "Step 1 · next <enrollment date>" forever. The real
-// outlook is the next monthly issues this contact has NOT yet received
-// — derived exactly the way the send pipeline decides its audience
-// (lib/newsletterIssue.ts): an issue exists for a month only when the
-// campaign has a sequence row for that month's step, a skipped issue
-// never sends, and "received" means an email_logs 'sent' row for that
-// issue's sequence inside that month's Toronto window. Newsletter
-// outlooks carry NO step numbers at all (Tim, 2026-12-05) — just the
-// next issue months.
+// shows a stale "Step 1 · next <enrollment date>" forever. The
+// newsletter isn't a stepped drip — the whole truth is binary
+// (Tim, 2026-12-05): enrolled or not, and if enrolled, the next issue
+// going to them. That next issue is derived exactly the way the send
+// pipeline decides its audience (lib/newsletterIssue.ts): an issue
+// exists for a month only when the campaign has a sequence row for
+// that month's step, a skipped issue never sends, and "received"
+// means an email_logs 'sent' row for that issue's sequence inside
+// that month's Toronto window. No step numbers, no dates — just the
+// next issue's month name.
 //
 // STEP-MODEL drips: current_step is the step that sends at
 // next_send_at, and each following step is honestly projectable from
@@ -41,14 +42,15 @@ export type OutlookEnrollment = {
   status: string;
   current_step: number;
   next_send_at: string | null;
+  completed_at?: string | null;
 };
 
 export type EnrollmentOutlook = {
   isNewsletter: boolean;
-  // Newsletter only: the next issues this contact has not received,
-  // e.g. ['January issue', 'February issue']. Empty when none could be
-  // determined — callers then show no "next" claim.
-  issues: string[];
+  // Newsletter only: month name of the next issue this contact has
+  // not received, e.g. 'January'. Null when it could not be
+  // determined — callers then show "Enrolled" with no next claim.
+  nextIssueMonth: string | null;
   // Step campaigns only: a sequence row exists for current_step (when
   // false, nothing will actually send — callers suppress the next
   // date), plus the projected following steps within the window.
@@ -59,6 +61,24 @@ export type EnrollmentOutlook = {
 const FOLLOWING_CAP = 3;
 const WINDOW_DAYS = 62;
 const DAY_MS = 86400000;
+
+// Newsletter rows are binary (Tim, 2026-12-05): enrolled, or stopped.
+// contact_campaigns carries no paused_at / updated_at, so a paused
+// row has no honest stop date — 'Stopped' stands bare rather than
+// inventing one. A completed row does carry completed_at.
+export function newsletterStoppedLabel(e: {
+  status: string;
+  completed_at?: string | null;
+}): string {
+  if (e.status === 'completed' && e.completed_at) {
+    return `Stopped ${new Date(e.completed_at).toLocaleDateString('en-CA', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })}`;
+  }
+  return 'Stopped';
+}
 
 // 'Dec 12' style, matching the short format used in drip summaries.
 export function fmtOutlookDay(iso: string): string {
@@ -133,10 +153,10 @@ export async function getEnrollmentOutlooks(
 
   for (const e of enrollments) {
     if (newsletterIds.includes(e.campaign_id)) {
-      const issues: string[] = [];
+      let nextIssueMonth: string | null = null;
       if (e.status === 'active') {
         const seqMap = seqByCampaign[e.campaign_id];
-        for (let ahead = 0; ahead <= 13 && issues.length < 2; ahead++) {
+        for (let ahead = 0; ahead <= 13; ahead++) {
           const m = ((month - 1 + ahead) % 12) + 1;
           const y = year + Math.floor((month - 1 + ahead) / 12);
           const seq = seqMap?.get(stepForMonth(m));
@@ -158,10 +178,16 @@ export async function getEnrollmentOutlooks(
               l.sent_at < win.endIso
           );
           if (received) continue;
-          issues.push(`${monthName(m)} issue`);
+          nextIssueMonth = monthName(m);
+          break;
         }
       }
-      out[e.id] = { isNewsletter: true, issues, hasNextStep: false, following: [] };
+      out[e.id] = {
+        isNewsletter: true,
+        nextIssueMonth,
+        hasNextStep: false,
+        following: [],
+      };
       continue;
     }
 
@@ -186,7 +212,7 @@ export async function getEnrollmentOutlooks(
         following.push({ step: s, dateIso: new Date(t).toISOString() });
       }
     }
-    out[e.id] = { isNewsletter: false, issues: [], hasNextStep, following };
+    out[e.id] = { isNewsletter: false, nextIssueMonth: null, hasNextStep, following };
   }
 
   return out;
