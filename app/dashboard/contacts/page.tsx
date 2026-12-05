@@ -131,9 +131,17 @@ setLoading(false)
 
   const filtered = useMemo(() => {
     const byName = [...contacts].sort((a, b) => {
-      const aKey = `${(a.last_name || '').toLowerCase()}|${(a.first_name || '').toLowerCase()}`
-      const bKey = `${(b.last_name || '').toLowerCase()}|${(b.first_name || '').toLowerCase()}`
-      const cmp = aKey.localeCompare(bKey)
+      const aLast = (a.last_name || '').trim().toLowerCase()
+      const bLast = (b.last_name || '').trim().toLowerCase()
+      const aFirst = (a.first_name || '').trim().toLowerCase()
+      const bFirst = (b.first_name || '').trim().toLowerCase()
+      // Contacts with no last name sort by their only name, inside the
+      // main alphabetical flow (Tim, 2026-12-05) — the old composite
+      // "|first" key collated ahead of every surname and dumped them
+      // all at the top of page 1, which read as "not alphabetical".
+      const cmp =
+        (aLast || aFirst).localeCompare(bLast || bFirst) ||
+        aFirst.localeCompare(bFirst)
       return nameSortDir === 'asc' ? cmp : -cmp
     })
     return byName.filter(c => {
