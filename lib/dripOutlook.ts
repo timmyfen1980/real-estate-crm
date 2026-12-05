@@ -43,6 +43,13 @@ export type OutlookEnrollment = {
   current_step: number;
   next_send_at: string | null;
   completed_at?: string | null;
+  // Pause provenance (Tim, 2026-12-05): stamped by every pause path —
+  // when it happened, and whether the contact unsubscribed, a team
+  // member turned it off, or an automated rule did. Null on rows
+  // paused before the stamp existed.
+  paused_at?: string | null;
+  paused_source?: string | null;
+  paused_by_user_id?: string | null;
 };
 
 export type EnrollmentOutlook = {
@@ -56,6 +63,13 @@ export type EnrollmentOutlook = {
   // date), plus the projected following steps within the window.
   hasNextStep: boolean;
   following: { step: number; dateIso: string }[];
+  // Paused enrollments only: the full provenance label, e.g.
+  // 'Stopped Dec 3 · unsubscribed' / 'Stopped Dec 3 · turned off by
+  // Tim Fennessey' / 'Stopped Dec 3 · automatic'. Null when the row
+  // carries no pause stamp (paused before stamps existed) — callers
+  // then fall back to the plain 'Stopped' / 'Paused' rendering rather
+  // than inventing a date or an actor.
+  stoppedLabel: string | null;
 };
 
 const FOLLOWING_CAP = 3;
@@ -63,12 +77,17 @@ const WINDOW_DAYS = 62;
 const DAY_MS = 86400000;
 
 // Newsletter rows are binary (Tim, 2026-12-05): enrolled, or stopped.
-// contact_campaigns carries no paused_at / updated_at, so a paused
-// row has no honest stop date — 'Stopped' stands bare rather than
-// inventing one. A completed row does carry completed_at.
+// A paused row stamped since 2026-12-05 carries paused_at +
+// paused_source (+ paused_by_user_id for manual pauses); surfaces
+// prefer the outlook's stoppedLabel, which resolves the actor's name.
+// Rows paused before the stamp existed have no honest stop date —
+// 'Stopped' stands bare rather than inventing one. A completed row
+// does carry completed_at.
 export function newsletterStoppedLabel(e: {
   status: string;
   completed_at?: string | null;
+  paused_at?: string | null;
+  paused_source?: string | null;
 }): string {
   if (e.status === 'completed' && e.completed_at) {
     return `Stopped ${new Date(e.completed_at).toLocaleDateString('en-CA', {
@@ -77,7 +96,40 @@ export function newsletterStoppedLabel(e: {
       year: 'numeric',
     })}`;
   }
+  if (e.status === 'paused' && e.paused_at) {
+    // No actor name available to this sync helper — the outlook's
+    // stoppedLabel (which resolves names) wins wherever it exists;
+    // this fallback still carries the date + source honestly.
+    const base = `Stopped ${fmtOutlookDay(e.paused_at)}`;
+    if (e.paused_source === 'unsubscribe') return `${base} · unsubscribed`;
+    if (e.paused_source === 'system') return `${base} · automatic`;
+    if (e.paused_source === 'manual') return `${base} · turned off by the team`;
+    return base;
+  }
   return 'Stopped';
+}
+
+// The provenance label for a paused enrollment, with the actor's
+// name resolved (Tim, 2026-12-05: "was it unsubscribed or did one of
+// us turn it off"). Null when there is no stamp to report.
+export function pausedProvenanceLabel(
+  e: {
+    status: string;
+    paused_at?: string | null;
+    paused_source?: string | null;
+    paused_by_user_id?: string | null;
+  },
+  userNames: Record<string, string>
+): string | null {
+  if (e.status !== 'paused' || !e.paused_at) return null;
+  const base = `Stopped ${fmtOutlookDay(e.paused_at)}`;
+  if (e.paused_source === 'unsubscribe') return `${base} · unsubscribed`;
+  if (e.paused_source === 'system') return `${base} · automatic`;
+  if (e.paused_source === 'manual') {
+    const name = e.paused_by_user_id ? userNames[e.paused_by_user_id] : null;
+    return name ? `${base} · turned off by ${name}` : `${base} · turned off by the team`;
+  }
+  return base;
 }
 
 // 'Dec 12' style, matching the short format used in drip summaries.
@@ -147,6 +199,26 @@ export async function getEnrollmentOutlooks(
     skipped = skippedList;
   }
 
+  // Resolve the names of team members who paused enrollments, so the
+  // stopped label can say WHO turned it off (Tim, 2026-12-05).
+  const pauserIds = [
+    ...new Set(
+      enrollments
+        .filter((e) => e.status === 'paused' && e.paused_by_user_id)
+        .map((e) => e.paused_by_user_id as string)
+    ),
+  ];
+  const userNames: Record<string, string> = {};
+  if (pauserIds.length > 0) {
+    const { data: profileRows } = await supabase
+      .from('profiles')
+      .select('id, full_name')
+      .in('id', pauserIds);
+    for (const p of (profileRows || []) as any[]) {
+      if (p.full_name) userNames[p.id] = p.full_name;
+    }
+  }
+
   const now = new Date();
   const { year, month } = torontoYearMonth(now);
   const horizon = now.getTime() + WINDOW_DAYS * DAY_MS;
@@ -187,6 +259,7 @@ export async function getEnrollmentOutlooks(
         nextIssueMonth,
         hasNextStep: false,
         following: [],
+        stoppedLabel: pausedProvenanceLabel(e, userNames),
       };
       continue;
     }
@@ -212,7 +285,13 @@ export async function getEnrollmentOutlooks(
         following.push({ step: s, dateIso: new Date(t).toISOString() });
       }
     }
-    out[e.id] = { isNewsletter: false, nextIssueMonth: null, hasNextStep, following };
+    out[e.id] = {
+      isNewsletter: false,
+      nextIssueMonth: null,
+      hasNextStep,
+      following,
+      stoppedLabel: pausedProvenanceLabel(e, userNames),
+    };
   }
 
   return out;

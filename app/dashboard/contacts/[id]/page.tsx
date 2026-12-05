@@ -189,6 +189,9 @@ useEffect(() => {
       current_step: c.current_step,
       next_send_at: c.next_send_at,
       completed_at: c.completed_at,
+      paused_at: c.paused_at,
+      paused_source: c.paused_source,
+      paused_by_user_id: c.paused_by_user_id,
     }
   })
   getEnrollmentOutlooks(supabase, rows as any, audience).then(r => {
@@ -385,6 +388,9 @@ const { data: assignedCampaigns } = await supabase
     current_step,
     next_send_at,
     completed_at,
+    paused_at,
+    paused_source,
+    paused_by_user_id,
     email_campaigns (
       id,
       name,
@@ -492,10 +498,26 @@ const pauseCampaign = async (
       ? 'active'
       : 'paused'
 
+  // Pause provenance (Tim, 2026-12-05): stamp when + who on pause;
+  // clear the stamp on resume.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  const pausedAt = new Date().toISOString()
+  const stamp =
+    nextStatus === 'paused'
+      ? {
+          paused_at: pausedAt,
+          paused_source: 'manual',
+          paused_by_user_id: user?.id ?? null,
+        }
+      : { paused_at: null, paused_source: null, paused_by_user_id: null }
+
   const { error } = await supabase
     .from('contact_campaigns')
     .update({
       status: nextStatus,
+      ...stamp,
     })
     .eq('id', campaignRowId)
 
@@ -505,7 +527,7 @@ const pauseCampaign = async (
   }
 
   setContactCampaigns((prev: any[]) =>
-    prev.map((c) => c.id === campaignRowId ? { ...c, status: nextStatus } : c)
+    prev.map((c) => c.id === campaignRowId ? { ...c, status: nextStatus, ...stamp } : c)
   )
 }
 
@@ -584,9 +606,18 @@ const removeCampaign = async (
           .eq('contact_id', contact.id)
           .in('source', ['lead_followup', 'drip_checkin'])
           .eq('status', 'pending')
+        // Pause provenance (Tim, 2026-12-05): a team member stopped
+        // these — stamp who, so the stop never reads as an
+        // unsubscribe.
+        const { data: stopUserData } = await supabase.auth.getUser()
         await supabase
           .from('contact_campaigns')
-          .update({ status: 'paused' })
+          .update({
+            status: 'paused',
+            paused_at: new Date().toISOString(),
+            paused_source: 'manual',
+            paused_by_user_id: stopUserData.user?.id ?? null,
+          })
           .eq('contact_id', contact.id)
           .eq('status', 'active')
       }
@@ -1979,7 +2010,13 @@ const handleSave = async () => {
                       ? outlook && outlook.nextIssueMonth
                         ? `Next issue: ${outlook.nextIssueMonth}`
                         : 'Enrolled'
-                      : newsletterStoppedLabel(c)}
+                      : outlook?.stoppedLabel || newsletterStoppedLabel(c)}
+                  </div>
+
+                ) : c.status === 'paused' ? (
+
+                  <div>
+                    {outlook?.stoppedLabel || 'Paused'}
                   </div>
 
                 ) : (

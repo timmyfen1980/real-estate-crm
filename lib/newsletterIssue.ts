@@ -489,7 +489,12 @@ export async function approveIssue(
   }
   const { data, error: resumeError } = await supabase
     .from('contact_campaigns')
-    .update({ status: 'active' })
+    .update({
+      status: 'active',
+      paused_at: null,
+      paused_source: null,
+      paused_by_user_id: null,
+    })
     .eq('campaign_id', campaignId)
     .eq('status', 'paused')
     .select('id');

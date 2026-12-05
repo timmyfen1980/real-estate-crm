@@ -164,7 +164,7 @@ const [selectedTask, setSelectedTask] = useState<Task | null>(null)
 // LOAD DRIP ENROLLMENTS FOR THIS CONTACT
 const { data: enrollData } = await supabase
   .from('contact_campaigns')
-  .select('id, contact_id, campaign_id, status, current_step, next_send_at, completed_at')
+  .select('id, contact_id, campaign_id, status, current_step, next_send_at, completed_at, paused_at, paused_source, paused_by_user_id')
   .eq('contact_id', leadData.contact_id)
 
 if (enrollData && enrollData.length > 0) {
@@ -437,9 +437,15 @@ const markNotLead = async () => {
   ])
 
   if (pauseDrips && lead.contact_id) {
+    // Pause provenance (Tim, 2026-12-05): a team member did this.
     await supabase
       .from('contact_campaigns')
-      .update({ status: 'paused' })
+      .update({
+        status: 'paused',
+        paused_at: new Date().toISOString(),
+        paused_source: 'manual',
+        paused_by_user_id: userData.user.id,
+      })
       .eq('contact_id', lead.contact_id)
       .eq('status', 'active')
   }
@@ -735,9 +741,15 @@ const toggleStopFollowups = async () => {
         .in('source', ['lead_followup', 'drip_checkin'])
         .eq('status', 'pending')
 
+      // Pause provenance (Tim, 2026-12-05): a team member did this.
       await supabase
         .from('contact_campaigns')
-        .update({ status: 'paused' })
+        .update({
+          status: 'paused',
+          paused_at: new Date().toISOString(),
+          paused_source: 'manual',
+          paused_by_user_id: userData.user?.id ?? null,
+        })
         .eq('contact_id', lead.contact_id)
         .eq('status', 'active')
     }
@@ -787,9 +799,21 @@ const completeLeadTask = async (task: Task) => {
 const toggleEnrollment = async (enrollment: any) => {
   const next = enrollment.status === 'active' ? 'paused' : 'active'
 
+  // Pause provenance (Tim, 2026-12-05): stamp when + who on pause;
+  // clear the stamp on resume.
+  const { data: userData } = await supabase.auth.getUser()
+  const stamp =
+    next === 'paused'
+      ? {
+          paused_at: new Date().toISOString(),
+          paused_source: 'manual',
+          paused_by_user_id: userData.user?.id ?? null,
+        }
+      : { paused_at: null, paused_source: null, paused_by_user_id: null }
+
   const { error } = await supabase
     .from('contact_campaigns')
-    .update({ status: next })
+    .update({ status: next, ...stamp })
     .eq('id', enrollment.id)
 
   if (error) {
@@ -798,7 +822,7 @@ const toggleEnrollment = async (enrollment: any) => {
   }
 
   setEnrollments(prev =>
-    prev.map(x => (x.id === enrollment.id ? { ...x, status: next } : x))
+    prev.map(x => (x.id === enrollment.id ? { ...x, status: next, ...stamp } : x))
   )
 }
 
@@ -1145,12 +1169,15 @@ const toggleEnrollment = async (enrollment: any) => {
                               (outlook && outlook.nextIssueMonth
                                 ? ` · Next issue: ${outlook.nextIssueMonth}`
                                 : '')
-                            : newsletterStoppedLabel(e)}
+                            : outlook?.stoppedLabel || newsletterStoppedLabel(e)}
                         </>
                       ) : (
                         <>
                           📧 {e.campaign_name} — Step {e.current_step}
-                          {e.total_steps ? ` of ${e.total_steps}` : ''} · {e.status}
+                          {e.total_steps ? ` of ${e.total_steps}` : ''} ·{' '}
+                          {e.status === 'paused'
+                            ? outlook?.stoppedLabel || 'paused'
+                            : e.status}
                           {e.status === 'active' &&
                           e.next_send_at &&
                           (!outlook || outlook.hasNextStep)

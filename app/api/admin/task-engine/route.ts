@@ -361,7 +361,12 @@ async function syncOneAccount(
       if (rContacts.length > 0) {
         const { data: pausedRows, error: pauseErr } = await supabase
           .from('contact_campaigns')
-          .update({ status: 'paused' })
+          .update({
+            status: 'paused',
+            paused_at: new Date().toISOString(),
+            paused_source: 'system',
+            paused_by_user_id: null,
+          })
           .in('contact_id', rContacts)
           .eq('status', 'active')
           .select('id');
@@ -403,7 +408,12 @@ async function syncOneAccount(
         }
         const { data: pausedRows, error: pauseErr } = await supabase
           .from('contact_campaigns')
-          .update({ status: 'paused' })
+          .update({
+            status: 'paused',
+            paused_at: new Date().toISOString(),
+            paused_source: 'system',
+            paused_by_user_id: null,
+          })
           .in('contact_id', dncIds)
           .eq('status', 'active')
           .select('id');

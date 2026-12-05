@@ -215,9 +215,21 @@ export async function POST(req: NextRequest) {
     if (action === 'pause' || action === 'resume') {
       const from = action === 'pause' ? 'active' : 'paused';
       const to = action === 'pause' ? 'paused' : 'active';
+      // Pause provenance (Tim, 2026-12-05): this route runs on the
+      // agent secret — a team-side decision with no signed-in user —
+      // so pauses stamp source 'manual' with no user id (surfaces
+      // render "turned off by the team"); resumes clear the stamp.
+      const stamp =
+        action === 'pause'
+          ? {
+              paused_at: new Date().toISOString(),
+              paused_source: 'manual',
+              paused_by_user_id: null,
+            }
+          : { paused_at: null, paused_source: null, paused_by_user_id: null };
       const { data, error } = await supabase
         .from('contact_campaigns')
-        .update({ status: to })
+        .update({ status: to, ...stamp })
         .eq('campaign_id', NEWSLETTER_CAMPAIGN_ID)
         .eq('status', from)
         .select('id');

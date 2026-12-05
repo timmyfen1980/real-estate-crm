@@ -40,6 +40,9 @@ type CampaignContact = {
   current_step: number
   next_send_at: string | null
   completed_at: string | null
+  paused_at: string | null
+  paused_source: string | null
+  paused_by_user_id: string | null
   status: string
 
   contacts: {
@@ -207,6 +210,9 @@ const [enrolling, setEnrolling] = useState(false)
     current_step,
     next_send_at,
     completed_at,
+    paused_at,
+    paused_source,
+    paused_by_user_id,
     status,
     contacts (
       first_name,
@@ -236,6 +242,9 @@ setOutlooks(
       current_step: item.current_step,
       next_send_at: item.next_send_at,
       completed_at: item.completed_at,
+      paused_at: item.paused_at,
+      paused_source: item.paused_source,
+      paused_by_user_id: item.paused_by_user_id,
     })),
     { [campaignId]: campaignData?.audience || null }
   )
@@ -385,10 +394,18 @@ const handleEnrollContacts = async () => {
   setEnrolling(false)
 }
 const handlePauseContact = async (id: string) => {
+  // Pause provenance (Tim, 2026-12-05): stamp when + who turned it off.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  const pausedAt = new Date().toISOString()
   const { error } = await supabase
     .from('contact_campaigns')
     .update({
       status: 'paused',
+      paused_at: pausedAt,
+      paused_source: 'manual',
+      paused_by_user_id: user?.id ?? null,
     })
     .eq('id', id)
 
@@ -404,6 +421,9 @@ const handlePauseContact = async (id: string) => {
         ? {
             ...item,
             status: 'paused',
+            paused_at: pausedAt,
+            paused_source: 'manual',
+            paused_by_user_id: user?.id ?? null,
           }
         : item
     )
@@ -415,6 +435,9 @@ const handleResumeContact = async (id: string) => {
     .from('contact_campaigns')
     .update({
       status: 'active',
+      paused_at: null,
+      paused_source: null,
+      paused_by_user_id: null,
     })
     .eq('id', id)
 
@@ -430,6 +453,9 @@ const handleResumeContact = async (id: string) => {
         ? {
             ...item,
             status: 'active',
+            paused_at: null,
+            paused_source: null,
+            paused_by_user_id: null,
           }
         : item
     )
@@ -949,8 +975,10 @@ const handlePreview = async (sequence: Sequence) => {
             'Enrolled'
           )
         ) : (
-          newsletterStoppedLabel(item)
+          outlooks[item.id]?.stoppedLabel || newsletterStoppedLabel(item)
         )
+      ) : item.status === 'paused' ? (
+        <div>{outlooks[item.id]?.stoppedLabel || 'Paused'}</div>
       ) : (
         <>
           <div>

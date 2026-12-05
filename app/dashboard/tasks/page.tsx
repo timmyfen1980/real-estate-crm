@@ -217,9 +217,15 @@ export default function TasksPage() {
       .in('source', ['lead_followup', 'drip_checkin'])
       .eq('status', 'pending')
 
+    // Pause provenance (Tim, 2026-12-05): a team member did this.
     await supabase
       .from('contact_campaigns')
-      .update({ status: 'paused' })
+      .update({
+        status: 'paused',
+        paused_at: new Date().toISOString(),
+        paused_source: 'manual',
+        paused_by_user_id: currentUserId,
+      })
       .eq('contact_id', leadRow.contact_id)
       .eq('status', 'active')
 
