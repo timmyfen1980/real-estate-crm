@@ -98,7 +98,7 @@ export async function GET(req: Request) {
       const getFcAttachments = () => {
         if (!fcAttachments) {
           const heroB64 = readFileSync(
-            join(process.cwd(), 'public', 'email-hero.b64'),
+            join(process.cwd(), 'public', 'email-hero-1200.b64'),
             'utf8'
           ).trim()
           const teamPhotoB64 = readFileSync(
@@ -289,9 +289,8 @@ export async function GET(req: Request) {
                 unsubscribeLink,
                 ctaLink: issueSequence.cta_link || null,
                 ctaText: issueSequence.cta_text || null,
-                // Background hero (production default 'A') paints from
-                // the account's canonical hosted hero file.
-                heroBgUrl: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${PLATFORM_ACCOUNT_ID}/brand/email-hero.jpg`,
+                // Hero: clean <img> (production default 'C') fed by
+                // the 1200x400 newsletter-hero CID attachment.
               })
             : buildNewsletterEmail({
                 content: rawContent,
@@ -533,7 +532,7 @@ console.log(`Contact email: ${contact.email}`)
       if (isNewsletter) {
         // Team-branded newsletter: hero + team photo embedded via CID so they
         // always render (no dependency on NEXT_PUBLIC_SITE_URL).
-        const heroB64 = readFileSync(join(process.cwd(), 'public', 'email-hero.b64'), 'utf8').trim()
+        const heroB64 = readFileSync(join(process.cwd(), 'public', 'email-hero-1200.b64'), 'utf8').trim()
         const teamPhotoB64 = readFileSync(join(process.cwd(), 'public', 'team-photo.b64'), 'utf8').trim()
         attachments = [
           { filename: 'hero.png', content: heroB64, contentType: 'image/png', contentId: 'newsletter-hero' },
@@ -556,9 +555,8 @@ console.log(`Contact email: ${contact.email}`)
           unsubscribeLink,
           ctaLink,
           ctaText,
-          // Background hero (production default 'A') paints from
-          // the account's canonical hosted hero file.
-          heroBgUrl: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${PLATFORM_ACCOUNT_ID}/brand/email-hero.jpg`,
+          // Hero: clean <img> (production default 'C') fed by the
+          // 1200x400 newsletter-hero CID attachment above.
         })
       } else {
         body = buildEmailTemplate({

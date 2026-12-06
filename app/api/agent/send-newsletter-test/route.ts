@@ -34,15 +34,15 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // Hero A/B (2026-12-06, Tim's inbox): the cell-background hero
-  // ('A') won Tim's screenshot verdict and is now the template's
-  // production default — a request with no ?variant renders A.
-  // ?variant=B remains only as an explicit opt-out to the old
-  // December-standard <img> hero; ?variant=C is the clean <img>
-  // test (no caps/pins anywhere, 1200x400 hero file) aimed at
-  // Tim's desktop client; ?marker=<text> prints a small test-only
-  // label above the hero. None of this is stored anywhere — it
-  // lives only in this request's render.
+  // Hero variants (2026-12-06, Tim's inbox): the clean <img> hero
+  // ('C') is the template's production default — Tim's verdict on
+  // the desktop test was "C is perfect, lock this in," so a request
+  // with no ?variant renders C, exactly as production sends do.
+  // ?variant=A (cell-background banner) and ?variant=B (old
+  // December-standard capped <img>) remain only as explicit
+  // opt-outs; ?marker=<text> prints a small test-only label above
+  // the hero. None of this is stored anywhere — it lives only in
+  // this request's render.
   const variantParam = (
     request.nextUrl.searchParams.get('variant') || ''
   ).toUpperCase();
@@ -116,23 +116,26 @@ export async function GET(request: NextRequest) {
     'Tim'
   );
 
-  // Variant C attaches the 1200x400 hero file (kept alongside the
-  // production 600x200 one purely for this test); every other
-  // variant attaches the standard file.
+  // The C construction (production default, and explicit
+  // ?variant=C) attaches the 1200x400 hero file; the A and B
+  // opt-outs attach the standard 600x200 file.
   const heroB64 = readFileSync(
     join(
       process.cwd(),
       'public',
-      heroVariant === 'C' ? 'email-hero-1200.b64' : 'email-hero.b64'
+      heroVariant === 'A' || heroVariant === 'B'
+        ? 'email-hero.b64'
+        : 'email-hero-1200.b64'
     ),
     'utf8'
   ).trim();
   const teamPhotoB64 = readFileSync(join(process.cwd(), 'public', 'team-photo.b64'), 'utf8').trim();
 
-  // Variant A's background hero needs a hosted URL (a CID can't paint
-  // a cell background). Prefer the account's canonical account-assets
-  // file (a static object — the most reliable thing for a mail client
-  // to fetch); fall back to the account's configured header image URL.
+  // Only the A opt-out's background hero needs a hosted URL (a CID
+  // can't paint a cell background). Prefer the account's canonical
+  // account-assets file (a static object — the most reliable thing
+  // for a mail client to fetch); fall back to the account's
+  // configured header image URL.
   const heroBgUrl =
     (accountId
       ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${accountId}/brand/email-hero.jpg`
@@ -189,14 +192,14 @@ export async function GET(request: NextRequest) {
     resend_id: (send as any)?.data?.id || null,
     subject: "Test Newsletter",
     step: stepNumber,
-    variant: heroVariant || 'A (default)',
+    variant: heroVariant || 'C (default)',
     marker: testMarker || null,
-    hero_bg_url: heroVariant === 'B' || heroVariant === 'C' ? null : heroBgUrl,
+    hero_bg_url: heroVariant === 'A' ? heroBgUrl : null,
     hero_img_file:
-      heroVariant === 'C'
-        ? 'email-hero-1200.b64 (1200x400)'
+      heroVariant === 'A'
+        ? null
         : heroVariant === 'B'
           ? 'email-hero.b64 (600x200)'
-          : null,
+          : 'email-hero-1200.b64 (1200x400)',
   });
 }

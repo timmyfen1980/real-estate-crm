@@ -186,39 +186,34 @@ export function buildNewsletterEmail({
           <div style="font-size:13px; color:#777777; margin-top:2px;">${p.email}${p.phone ? ` &nbsp;•&nbsp; ${p.phone}` : ''}</div>`).join('')
     : null
 
-  // Hero construction — PRODUCTION DEFAULT is the cell-BACKGROUND
-  // banner ('A'), Tim's verdict from the 2026-12-06 A/B in his own
-  // inbox: on his phone the background hero rendered full width
-  // edge-to-edge with the red divider matching exactly, while the
-  // December-standard <img> hero ('B') rendered shrunk to ~55%
-  // with a black band; on his desktop the two looked the same, so
-  // A loses nothing there. The background paints from the sending
-  // account's HOSTED hero URL (heroBgUrl when the caller passes
-  // one, else its heroImageUrl) — the same fill mechanism as the
-  // red divider cell, which is the one element that always spans
-  // the frame in his Outlook — with a VML v:fill fallback for
-  // Word-engine Outlook. heroVariant 'B' survives only as an
-  // explicit opt-out for the test-send route; every production
-  // caller passes no variant and gets A. If an account somehow has
-  // no hosted hero URL at all, the render falls back to the old
-  // <img> construction rather than shipping a hero-less email.
-  // heroVariant 'C' (test route only, 2026-12-06 desktop test) is
-  // the <img> hero with EVERY cap and pin removed — no width
-  // attribute, no max-width, unpinned cell, unlocked frame table —
-  // a combination never previously sent to Tim's desktop client.
+  // Hero construction — PRODUCTION DEFAULT is the CLEAN <img>
+  // hero ('C'), Tim's verdict from the 2026-12-06 tests in his own
+  // inbox: "C is perfect, lock this in" — his desktop screenshot
+  // showed the banner filling the full column width, red divider
+  // matching edge-for-edge. C is the <img> hero with EVERY cap and
+  // pin removed: style="width:100%; height:auto; display:block",
+  // no width attribute, no max-width, hero cell unpinned, frame
+  // table in December's unlocked form. The img source is the
+  // sending account's own hero: FC callers attach the 1200x400
+  // file as the newsletter-hero CID (heroSrc default); other
+  // accounts pass their own hosted hero URL as heroImageUrl.
+  // heroVariant 'A' (cell-background banner, the previous default)
+  // and 'B' (December-standard capped <img>) survive only as
+  // explicit opt-outs for the test-send route; every production
+  // caller passes no variant and gets C.
   const heroBg = heroBgUrl || heroImageUrl || undefined
-  const heroIsBackground = heroVariant !== 'B' && heroVariant !== 'C' && !!heroBg
+  const heroIsBackground = heroVariant === 'A' && !!heroBg
   const heroRowHtml = heroIsBackground ? `
     <tr><td background="${heroBg}" width="600" height="200" bgcolor="#ffffff" style="background-image:url('${heroBg}'); background-size:100% 100%; background-position:center center; background-repeat:no-repeat; padding:0; margin:0;">
       <!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:600px; height:200px;"><v:fill type="frame" src="${heroBg}" /><v:textbox inset="0,0,0,0"><![endif]-->
       <div style="height:200px; font-size:0; line-height:0;">&nbsp;</div>
       <!--[if mso]></v:textbox></v:rect><![endif]-->
-    </td></tr>` : heroVariant === 'C' ? `
-    <tr><td>
-      <img src="${heroSrc}" alt="${displayTeamName}" style="width:100%; height:auto; display:block;" />
-    </td></tr>` : `
+    </td></tr>` : heroVariant === 'B' ? `
     <tr><td>
       <img src="${heroSrc}" width="600" alt="${displayTeamName}" style="width:100%; max-width:600px; height:auto; display:block; border:0;" />
+    </td></tr>` : `
+    <tr><td>
+      <img src="${heroSrc}" alt="${displayTeamName}" style="width:100%; height:auto; display:block;" />
     </td></tr>`
   const heroTableStyle = heroIsBackground
     ? 'background-color:#ffffff; width:600px; max-width:600px; table-layout:fixed; mso-table-lspace:0pt; mso-table-rspace:0pt;'
