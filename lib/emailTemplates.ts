@@ -184,8 +184,8 @@ export function buildNewsletterEmail({
 <tr><td align="center" style="padding:40px 0;">
 
   <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; max-width:600px;">
-    <tr><td>
-      <img src="${heroSrc}" width="600" alt="${displayTeamName}" style="width:100%; max-width:600px; height:auto; display:block; border:0;" />
+    <tr><td width="600" style="width:600px; max-width:100%; padding:0; margin:0; font-size:0; line-height:0;">
+      <img src="${heroSrc}" width="600" alt="${displayTeamName}" style="display:block; width:600px; max-width:100%; height:auto; border:0;" />
     </td></tr>
     <tr><td height="6" style="background-color:#d22630; font-size:0; line-height:0;">&nbsp;</td></tr>
     <tr><td style="padding:30px 28px 6px;">
