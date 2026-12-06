@@ -340,18 +340,25 @@ const bulkDelete = async () => {
     return diff >= 0 && diff <= 30
   }
 
-  // Contacts list shows birthdays as month + day only (Tim, 2026-12-05) —
-  // the stored year is inconsistent (real DOBs vs occurrence placeholders),
-  // and the full birthdate lives on the contact detail page.
-  const formatMonthDay = (dateString: string | null) => {
+  // Contacts list shows the ACTUAL birthday (Tim, 2026-12-06): the full
+  // date including the year when the stored year is a plausible real
+  // birth year, and month + day only when the year is unknown — the
+  // 1900 month/day-only sentinel, a year >= 2020, or a year within the
+  // last 10 years (next-occurrence placeholders written by imports).
+  // Same plausibility test as the dob helper, inlined for this display.
+  const formatBirthday = (dateString: string | null) => {
     if (!dateString) return ''
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
     const parts = dateString.split('-')
     if (parts.length !== 3) return dateString
+    const year = parseInt(parts[0], 10)
     const month = parseInt(parts[1], 10)
     const day = parseInt(parts[2], 10)
     if (!month || month < 1 || month > 12 || !day) return dateString
-    return `${months[month - 1]} ${day}`
+    const currentYear = new Date().getFullYear()
+    const yearUnknown = !year || year === 1900 || year >= 2020 || year > currentYear - 10
+    if (yearUnknown) return `${months[month - 1]} ${day}`
+    return `${months[month - 1]} ${day}, ${year}`
   }
 
   if (loading) {
@@ -529,7 +536,7 @@ const bulkDelete = async () => {
                   ))}
                 </td>
                 <td className={isUpcoming(c.birthday) ? 'text-green-600 font-semibold' : ''}>
-                  {formatMonthDay(c.birthday)}
+                  {formatBirthday(c.birthday)}
                 </td>
                 <td className={isUpcoming(c.home_purchase_date) ? 'text-blue-600 font-semibold' : ''}>
                   {c.home_purchase_date}
