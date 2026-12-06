@@ -17,6 +17,7 @@ import {
   portalLink,
 } from '@/lib/checklistDb';
 import DealPartiesSection from './DealPartiesSection';
+import { plausibleDob } from '@/lib/dob';
 
 export default function ClientFileDetailPage() {
   const params = useParams();
@@ -164,7 +165,7 @@ export default function ClientFileDetailPage() {
           city: cData.city || '',
           province: cData.province || '',
           postal_code: cData.postal_code || '',
-          birthday: (cData.birthday || cData.date_of_birth || '').slice(0, 10),
+          birthday: (plausibleDob(cData.birthday) || cData.date_of_birth || '').slice(0, 10),
           licence_number: cData.licence_number || '',
           licence_province: cData.licence_province || '',
           licence_expiry: (cData.licence_expiry || '').slice(0, 10),
@@ -420,6 +421,11 @@ export default function ClientFileDetailPage() {
       const t = (v || '').trim();
       return t === '' ? null : t;
     };
+    // The DOB field above never shows a sentinel/placeholder birthday
+    // (lib/dob) — if it was left blank, keep the stored month/day on the
+    // contact instead of wiping it on save.
+    const preservedBirthday =
+      contact?.birthday && !plausibleDob(contact.birthday) ? contact.birthday : null;
     const { data, error } = await supabase
       .from('contacts')
       .update({
@@ -431,7 +437,7 @@ export default function ClientFileDetailPage() {
         city: clean(cForm.city),
         province: clean(cForm.province),
         postal_code: clean(cForm.postal_code),
-        birthday: clean(cForm.birthday),
+        birthday: clean(cForm.birthday) ?? preservedBirthday,
         licence_number: clean(cForm.licence_number),
         licence_province: clean(cForm.licence_province),
         licence_expiry: clean(cForm.licence_expiry),

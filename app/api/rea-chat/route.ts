@@ -25,6 +25,7 @@ import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { validateDeal, validate801, validateRep, validateListing } from "@/lib/offerPdf";
 import { HELP_MODULES, TEAM_OVERLAY, getHelpModule, searchHelpModules } from "@/lib/helpContent";
+import { plausibleDob } from "@/lib/dob";
 
 const FC_ACCOUNT_ID = "a540905b-7cd7-4dd6-bba0-162c07978bd6";
 const MODEL = "gpt-4o-mini";
@@ -269,7 +270,8 @@ async function findContact(args: any) {
       address:
         [c.address, c.city, c.province, c.postal_code].filter(Boolean).join(", ") ||
         undefined,
-      date_of_birth: c.birthday ? String(c.birthday).slice(0, 10) : undefined,
+      // Never surface a sentinel/placeholder birthday as a DOB (lib/dob).
+      date_of_birth: plausibleDob(c.birthday) || undefined,
     }));
   return { query: raw, count: matches.length, matches };
 }

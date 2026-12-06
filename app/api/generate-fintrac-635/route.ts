@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
 import { createClient } from '@supabase/supabase-js';
+import { plausibleDob } from '@/lib/dob';
 
 // Field mapping for FINTRAC Form 635 (Receipt of Funds Record) — the
 // values are the REAL widget names inside the stored blank template
@@ -148,7 +149,9 @@ export async function POST(request: NextRequest) {
     setText('provider_full_legal_name', fullName);
     setText('provider_address_line1', addrLine1);
     setText('provider_address_line2', addrLine2);
-    setText('provider_date_of_birth', slashDate(contact.birthday || contact.date_of_birth || ''));
+    // DOB: never a sentinel/placeholder birthday (lib/dob) — the
+    // licence-extracted date_of_birth is the fallback, else blank.
+    setText('provider_date_of_birth', slashDate(plausibleDob(contact.birthday) || contact.date_of_birth || ''));
     setText('provider_occupation', contact.occupation || '');
     setText('provider_date_verified', todayLong);
     setText('d11_document_identifier_number', contact.licence_number || '');

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
 import { createClient } from '@supabase/supabase-js';
+import { plausibleDob } from '@/lib/dob';
 
 // Field mapping for FINTRAC Form 630 (Individual ID Record) — the values
 // are the REAL widget names inside the stored blank template
@@ -165,7 +166,9 @@ export async function POST(request: NextRequest) {
     setText('individual_full_legal_name', fullName);
     setText('individual_address_line1', addrLine1);
     setText('individual_address_line2', addrLine2);
-    setText('individual_date_of_birth', slashDate(contact.birthday || contact.date_of_birth || ''));
+    // DOB: never a sentinel/placeholder birthday (lib/dob) — the
+    // licence-extracted date_of_birth is the fallback, else blank.
+    setText('individual_date_of_birth', slashDate(plausibleDob(contact.birthday) || contact.date_of_birth || ''));
     setText('individual_occupation', contact.occupation || '');
     setText('a1_document_identifier_number', contact.licence_number || '');
     setText('a1_issuing_jurisdiction', contact.licence_province || 'Ontario');

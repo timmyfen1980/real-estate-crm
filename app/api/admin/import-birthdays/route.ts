@@ -3,10 +3,13 @@
 // Auth: Bearer REA_AGENT_SECRET header.
 // Body: { birthdays: [{ name, birthday }], dry_run?: boolean }
 // Matches by normalized name, updates contacts.birthday where empty.
+// Incoming dates are next-occurrence dates (Facebook never gives a birth
+// year), so they are stored with the sentinel year 1900 — see lib/dob.ts.
 // Returns match statistics.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { toSentinelBirthday } from '@/lib/dob';
 
 function normalizeName(n: string): string {
   return (n || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z ]/g, '');
@@ -72,16 +75,17 @@ export async function POST(req: NextRequest) {
         continue;
       }
       matched++;
+      const storedBirthday = toSentinelBirthday(b.birthday);
       matches.push({
         contact_id: contact.id,
         name: `${contact.first_name} ${contact.last_name}`.trim(),
-        birthday: b.birthday,
+        birthday: storedBirthday,
       });
 
       if (!dryRun) {
         const { error } = await supabase
           .from('contacts')
-          .update({ birthday: b.birthday })
+          .update({ birthday: storedBirthday })
           .eq('id', contact.id);
         if (!error) updated++;
       }
