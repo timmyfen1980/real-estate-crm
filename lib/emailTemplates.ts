@@ -155,6 +155,7 @@ export function buildNewsletterEmail({
   heroImageUrl,
   teamPhotoUrl,
   byline,
+  footerPeople,
 }: any) {
   // Send-time name casing (Tim, 2026-11-03): see buildEmailTemplate.
   const displayFirstName = properName(firstName || '')
@@ -170,6 +171,17 @@ export function buildNewsletterEmail({
   const heroSrc = heroImageUrl || 'cid:newsletter-hero'
   const teamPhotoSrc = teamPhotoUrl || 'cid:team-photo'
   const bylineText = byline || `BY THE ${displayTeamName.toUpperCase()}`
+  // Optional per-person signature block for the footer card (FC
+  // newsletter, Tim's ruling 2026-12-06): when the caller passes
+  // footerPeople, the card lists each person (name, title, email,
+  // phone) under the team-name heading instead of the single
+  // teamEmail • teamPhone line. Callers that don't pass it (every
+  // other account) get the original account-driven line unchanged.
+  const footerPeopleHtml = Array.isArray(footerPeople) && footerPeople.length
+    ? footerPeople.map((p: any) => `
+          <div style="font-size:14px; color:#444444; margin-top:10px;"><span style="font-weight:700; color:#0f2a44;">${p.name}</span>${p.title ? `, ${p.title}` : ''}</div>
+          <div style="font-size:13px; color:#777777; margin-top:2px;">${p.email}${p.phone ? ` &nbsp;•&nbsp; ${p.phone}` : ''}</div>`).join('')
+    : null
 
   return `
 <!DOCTYPE html>
@@ -183,7 +195,7 @@ export function buildNewsletterEmail({
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#e5e7eb;">
 <tr><td align="center" style="padding:40px 0;">
 
-  <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; max-width:600px;">
+  <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; width:600px; max-width:600px; table-layout:fixed; mso-table-lspace:0pt; mso-table-rspace:0pt;">
     <tr><td width="600" style="width:600px; padding:0; margin:0;">
       <img src="${heroSrc}" width="600" height="200" alt="${displayTeamName}" style="width:100%; height:auto; display:block; border:0;" />
     </td></tr>
@@ -219,8 +231,9 @@ export function buildNewsletterEmail({
           <div style="font-size:11px; letter-spacing:3px; color:#d22630; font-weight:700; margin-bottom:14px;">YOUR TEAM</div>
           <img src="${teamPhotoSrc}" width="150" alt="${teamPhotoUrl ? displayTeamName : 'The Fennessey Comeau Group team'}" style="width:150px; height:auto; display:block; margin:0 auto; border:0;" />
           <div style="font-family: Georgia, 'Times New Roman', serif; font-weight:700; font-size:19px; margin-top:14px; color:#0f2a44;">${displayTeamName}</div>
-          <div style="font-size:14px; color:#444444; margin-top:6px;">${teamEmail}${teamPhone ? ` &nbsp;•&nbsp; ${teamPhone}` : ''}</div>
-          <div style="font-size:13px; color:#777777; margin-top:4px;">${brokerageName || ''}</div>
+          ${footerPeopleHtml ? `${footerPeopleHtml}
+          <div style="font-size:13px; color:#777777; margin-top:10px;">${brokerageName || ''}</div>` : `<div style="font-size:14px; color:#444444; margin-top:6px;">${teamEmail}${teamPhone ? ` &nbsp;•&nbsp; ${teamPhone}` : ''}</div>
+          <div style="font-size:13px; color:#777777; margin-top:4px;">${brokerageName || ''}</div>`}
         </td></tr>
       </table>
     </td></tr>

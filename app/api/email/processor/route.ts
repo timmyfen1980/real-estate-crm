@@ -278,6 +278,11 @@ export async function GET(req: Request) {
                 teamName: 'Fennessey Comeau Group',
                 teamEmail: 'info@thefcgroup.ca',
                 teamPhone: '905 493-7355',
+                footerPeople: [
+                  { name: 'Tim Fennessey', title: 'Broker', email: 'tim@thefcgroup.ca', phone: '905 493-7355' },
+                  { name: 'Aidan Comeau', title: 'Sales Representative', email: 'aidan@thefcgroup.ca', phone: '289 388-6386' },
+                  { name: 'Beth Nickle', title: 'Client Care Coordinator', email: 'beth@thefcgroup.ca', phone: '905 668-3800' },
+                ],
                 brokerageName:
                   'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
                 brokerageLogoUrl: nlAccount?.brokerage_logo_url,
@@ -538,6 +543,11 @@ console.log(`Contact email: ${contact.email}`)
           teamName: 'Fennessey Comeau Group',
           teamEmail: 'info@thefcgroup.ca',
           teamPhone: '905 493-7355',
+          footerPeople: [
+            { name: 'Tim Fennessey', title: 'Broker', email: 'tim@thefcgroup.ca', phone: '905 493-7355' },
+            { name: 'Aidan Comeau', title: 'Sales Representative', email: 'aidan@thefcgroup.ca', phone: '289 388-6386' },
+            { name: 'Beth Nickle', title: 'Client Care Coordinator', email: 'beth@thefcgroup.ca', phone: '905 668-3800' },
+          ],
           brokerageName: 'RE/MAX HALLMARK FIRST GROUP REALTY LTD.',
           brokerageLogoUrl: account?.brokerage_logo_url,
           unsubscribeLink,
