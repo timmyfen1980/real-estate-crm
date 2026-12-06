@@ -289,6 +289,9 @@ export async function GET(req: Request) {
                 unsubscribeLink,
                 ctaLink: issueSequence.cta_link || null,
                 ctaText: issueSequence.cta_text || null,
+                // Background hero (production default 'A') paints from
+                // the account's canonical hosted hero file.
+                heroBgUrl: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${PLATFORM_ACCOUNT_ID}/brand/email-hero.jpg`,
               })
             : buildNewsletterEmail({
                 content: rawContent,
@@ -553,6 +556,9 @@ console.log(`Contact email: ${contact.email}`)
           unsubscribeLink,
           ctaLink,
           ctaText,
+          // Background hero (production default 'A') paints from
+          // the account's canonical hosted hero file.
+          heroBgUrl: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${PLATFORM_ACCOUNT_ID}/brand/email-hero.jpg`,
         })
       } else {
         body = buildEmailTemplate({

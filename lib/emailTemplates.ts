@@ -186,20 +186,27 @@ export function buildNewsletterEmail({
           <div style="font-size:13px; color:#777777; margin-top:2px;">${p.email}${p.phone ? ` &nbsp;•&nbsp; ${p.phone}` : ''}</div>`).join('')
     : null
 
-  // Hero construction is selectable for a one-off A/B in Tim's own
-  // inbox (2026-12-06). Variant 'A' paints the banner as the hero
-  // cell's BACKGROUND — the same fill mechanism as the red divider
-  // cell, which is the one element that always spans the frame in
-  // his Outlook — with a VML v:fill fallback for Word-engine
-  // Outlook; the test-send route passes heroBgUrl (the account's
-  // hosted hero) because a background needs a URL, not a CID.
-  // Anything else — including every production caller, which passes
-  // no variant — gets the December-standard <img> construction
-  // ('B'): unpinned td, unlocked table, width attribute + max-width.
-  const heroIsBackground = heroVariant === 'A' && !!heroBgUrl
+  // Hero construction — PRODUCTION DEFAULT is the cell-BACKGROUND
+  // banner ('A'), Tim's verdict from the 2026-12-06 A/B in his own
+  // inbox: on his phone the background hero rendered full width
+  // edge-to-edge with the red divider matching exactly, while the
+  // December-standard <img> hero ('B') rendered shrunk to ~55%
+  // with a black band; on his desktop the two looked the same, so
+  // A loses nothing there. The background paints from the sending
+  // account's HOSTED hero URL (heroBgUrl when the caller passes
+  // one, else its heroImageUrl) — the same fill mechanism as the
+  // red divider cell, which is the one element that always spans
+  // the frame in his Outlook — with a VML v:fill fallback for
+  // Word-engine Outlook. heroVariant 'B' survives only as an
+  // explicit opt-out for the test-send route; every production
+  // caller passes no variant and gets A. If an account somehow has
+  // no hosted hero URL at all, the render falls back to the old
+  // <img> construction rather than shipping a hero-less email.
+  const heroBg = heroBgUrl || heroImageUrl || undefined
+  const heroIsBackground = heroVariant !== 'B' && !!heroBg
   const heroRowHtml = heroIsBackground ? `
-    <tr><td background="${heroBgUrl}" width="600" height="200" bgcolor="#ffffff" style="background-image:url('${heroBgUrl}'); background-size:100% 100%; background-position:center center; background-repeat:no-repeat; padding:0; margin:0;">
-      <!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:600px; height:200px;"><v:fill type="frame" src="${heroBgUrl}" /><v:textbox inset="0,0,0,0"><![endif]-->
+    <tr><td background="${heroBg}" width="600" height="200" bgcolor="#ffffff" style="background-image:url('${heroBg}'); background-size:100% 100%; background-position:center center; background-repeat:no-repeat; padding:0; margin:0;">
+      <!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:600px; height:200px;"><v:fill type="frame" src="${heroBg}" /><v:textbox inset="0,0,0,0"><![endif]-->
       <div style="height:200px; font-size:0; line-height:0;">&nbsp;</div>
       <!--[if mso]></v:textbox></v:rect><![endif]-->
     </td></tr>` : `

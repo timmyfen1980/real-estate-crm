@@ -34,11 +34,13 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // One-off hero A/B (2026-12-06, Tim's inbox only): ?variant=A renders
-  // the cell-background hero, ?variant=B the December-standard <img>
-  // hero (also the default when the param is absent); ?marker=<text>
-  // prints a small test-only label above the hero. Neither is stored
-  // anywhere — both live only in this request's render.
+  // Hero A/B (2026-12-06, Tim's inbox): the cell-background hero
+  // ('A') won Tim's screenshot verdict and is now the template's
+  // production default — a request with no ?variant renders A.
+  // ?variant=B remains only as an explicit opt-out to the old
+  // December-standard <img> hero; ?marker=<text> prints a small
+  // test-only label above the hero. Neither is stored anywhere —
+  // both live only in this request's render.
   const variantParam = (
     request.nextUrl.searchParams.get('variant') || ''
   ).toUpperCase();
@@ -169,8 +171,8 @@ export async function GET(request: NextRequest) {
     resend_id: (send as any)?.data?.id || null,
     subject: "Test Newsletter",
     step: stepNumber,
-    variant: heroVariant || 'B (default)',
+    variant: heroVariant || 'A (default)',
     marker: testMarker || null,
-    hero_bg_url: heroVariant === 'A' ? heroBgUrl : null,
+    hero_bg_url: heroVariant === 'B' ? null : heroBgUrl,
   });
 }
