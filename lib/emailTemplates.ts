@@ -202,13 +202,20 @@ export function buildNewsletterEmail({
   // caller passes no variant and gets A. If an account somehow has
   // no hosted hero URL at all, the render falls back to the old
   // <img> construction rather than shipping a hero-less email.
+  // heroVariant 'C' (test route only, 2026-12-06 desktop test) is
+  // the <img> hero with EVERY cap and pin removed — no width
+  // attribute, no max-width, unpinned cell, unlocked frame table —
+  // a combination never previously sent to Tim's desktop client.
   const heroBg = heroBgUrl || heroImageUrl || undefined
-  const heroIsBackground = heroVariant !== 'B' && !!heroBg
+  const heroIsBackground = heroVariant !== 'B' && heroVariant !== 'C' && !!heroBg
   const heroRowHtml = heroIsBackground ? `
     <tr><td background="${heroBg}" width="600" height="200" bgcolor="#ffffff" style="background-image:url('${heroBg}'); background-size:100% 100%; background-position:center center; background-repeat:no-repeat; padding:0; margin:0;">
       <!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:600px; height:200px;"><v:fill type="frame" src="${heroBg}" /><v:textbox inset="0,0,0,0"><![endif]-->
       <div style="height:200px; font-size:0; line-height:0;">&nbsp;</div>
       <!--[if mso]></v:textbox></v:rect><![endif]-->
+    </td></tr>` : heroVariant === 'C' ? `
+    <tr><td>
+      <img src="${heroSrc}" alt="${displayTeamName}" style="width:100%; height:auto; display:block;" />
     </td></tr>` : `
     <tr><td>
       <img src="${heroSrc}" width="600" alt="${displayTeamName}" style="width:100%; max-width:600px; height:auto; display:block; border:0;" />
