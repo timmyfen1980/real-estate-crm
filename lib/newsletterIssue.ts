@@ -2,15 +2,25 @@
 //
 // The Monthly Homeowner Newsletter no longer runs as a per-contact drip.
 // Under this model:
-//  - Only the step matching the CURRENT calendar month (America/Toronto)
-//    may ever be sent — June=step 1 ... October=step 5 ... May=step 12.
-//  - An issue (keyed 'YYYY-MM', e.g. '2026-11') may only send when it has
-//    been explicitly approved (a row in public.newsletter_approvals).
-//    No row = not approved = nothing sends (fail-safe).
-//  - Each run sends the current issue to active enrollments that have not
-//    already received it this month (checked against email_logs), up to
-//    the remaining daily cap. current_step / next_send_at are never used
-//    or advanced for the newsletter.
+//  - An issue is a content object identified by year+month (key
+//    'YYYY-MM'). Its content lives in email_sequences at the step
+//    number given by issueStepFor(year, month) — a year-aware slot, so
+//    January 2027 can never resolve to January 2026's content, and a
+//    month with no row simply has NO issue (flagged as missing, never
+//    silently replaced by another month's or year's content).
+//  - Steps 1–12 are the ARCHIVED authored year (June 2026 – May 2027).
+//    They are kept for reference only and are never selected by the
+//    issue machinery (Tim, 2026-12-05: issues are created fresh each
+//    month going forward; January 2027 onward are new issues).
+//  - An issue may only send when it has been explicitly approved (a
+//    row in public.newsletter_approvals). No row = not approved =
+//    nothing sends (fail-safe). An issue can only send during its own
+//    calendar month (America/Toronto).
+//  - Each run sends the current issue to active enrollments that have
+//    not already received it this month (checked against email_logs
+//    at the campaign level — one issue per campaign per month), up to
+//    the remaining daily cap. current_step / next_send_at are never
+//    used or advanced for the newsletter.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -65,9 +75,51 @@ export function monthName(month: number): string {
   return MONTH_NAMES[month - 1] || '';
 }
 
-// The sequence runs June -> May, so a calendar month maps to a fixed step.
+// The ARCHIVE sequence runs June -> May, so a calendar month maps to
+// a fixed step within steps 1–12. Kept for archive-era references
+// only — the live issue machinery uses issueStepFor below.
 export function stepForMonth(month: number): number {
   return ((month - 6 + 12) % 12) + 1;
+}
+
+// Year-aware issue slot (Tim, 2026-12-05): the step number encoding
+// BOTH the year and the month of an issue. December 2026 = 100,
+// January 2027 = 101, February 2027 = 102, ... December 2027 = 112,
+// January 2028 = 113. Slots start at 100 so they can never collide
+// with the archived steps 1–12, and every year+month gets exactly
+// one slot — no wrap, no repeats, nothing to "run out": a month
+// whose slot is empty has no issue, full stop.
+export function issueStepFor(year: number, month: number): number {
+  return 100 + (year - 2026) * 12 + month - 12;
+}
+
+// Inverse of issueStepFor; null for archive-era steps (< 100).
+export function issueYearMonthForStep(
+  step: number
+): { year: number; month: number } | null {
+  if (step < 100) return null;
+  const monthIndex = 11 + (step - 100); // months since January 2026, 0-based
+  return {
+    year: 2026 + Math.floor(monthIndex / 12),
+    month: (monthIndex % 12) + 1,
+  };
+}
+
+// The content row for one issue, or null when that month has no
+// issue drafted in this campaign.
+export async function getIssueContent(
+  supabase: SupabaseClient,
+  campaignId: string,
+  year: number,
+  month: number
+): Promise<any | null> {
+  const { data } = await supabase
+    .from('email_sequences')
+    .select('*')
+    .eq('campaign_id', campaignId)
+    .eq('step_number', issueStepFor(year, month))
+    .maybeSingle();
+  return data || null;
 }
 
 export function issueKeyFor(year: number, month: number): string {
@@ -294,6 +346,11 @@ export type IssueInfo = {
   approved_at: string | null;
   approved_by: string | null;
   skipped: boolean;
+  // True when NO content exists for this month in this campaign.
+  // A missing issue can never send and is never offered for
+  // approval — it is surfaced loudly via IssueStatus.missing_issue
+  // instead (Tim, 2026-12-05).
+  missing: boolean;
   approval_error?: string;
 };
 
@@ -305,6 +362,12 @@ export type IssueStatus = {
   pending_issue: IssueInfo | null;
   queued_issue: IssueInfo | null;
   pending_opens_on: string | null;
+  // The first upcoming month with no drafted issue, when that hole
+  // matters NOW: it is the current month, it sits at or before the
+  // next approvable issue, or it falls inside the 3-month runway
+  // horizon. Null when the runway is whole. This is the loud flag —
+  // the newsletter panel and the Tasks page render it as an alert.
+  missing_issue: IssueInfo | null;
   enrollments: {
     total: number;
     active: number;
@@ -322,7 +385,6 @@ export async function getIssueStatus(
 ): Promise<IssueStatus> {
   const { year, month } = torontoYearMonth(now);
   const curKey = issueKeyFor(year, month);
-  const curStep = stepForMonth(month);
 
   const { data: seqs } = await supabase
     .from('email_sequences')
@@ -332,16 +394,17 @@ export async function getIssueStatus(
     const row = (seqs || []).find((s) => s.step_number === step);
     return row ? row.subject : null;
   };
-  // A month whose step has NO sequence row in this campaign is not
-  // an issue at all — there is nothing to approve or send. (Joan's
-  // December step was removed outright on 2026-12-04 so her
-  // newsletter starts in January; without this check the status
-  // engine kept queuing December as an undecided issue and pinned
-  // an approval task for a month that does not exist in her
-  // campaign.) Such months are treated exactly like skipped issues:
-  // they never enter the decision queue and never pin.
-  const stepExists = (step: number): boolean =>
-    (seqs || []).some((s) => s.step_number === step);
+  // An issue EXISTS for a month only when a content row sits in
+  // that month's year-aware slot (issueStepFor). The archived steps
+  // 1–12 are never consulted. A month with no row is `missing`:
+  // there is nothing to approve or send for it. Missing is NOT the
+  // same as skipped — a skipped month (e.g. Joan's December 2026,
+  // recorded in the skipped-issues list when her December step was
+  // removed on 2026-12-04) is a deliberate no-issue and stays
+  // quiet, while a missing month inside the runway horizon is
+  // flagged loudly via missing_issue below (Tim, 2026-12-05).
+  const issueExists = (y: number, m: number): boolean =>
+    (seqs || []).some((s) => s.step_number === issueStepFor(y, m));
 
   const [curApproval, skippedIssues] = await Promise.all([
     getIssueApproval(supabase, curKey, campaignId),
@@ -375,9 +438,9 @@ export async function getIssueStatus(
     key: string,
     y: number,
     m: number,
-    step: number,
     approval: IssueApproval
   ): IssueInfo => {
+    const step = issueStepFor(y, m);
     const info: IssueInfo = {
       key,
       year: y,
@@ -388,31 +451,41 @@ export async function getIssueStatus(
       approved: approval.approved,
       approved_at: approval.approved_at,
       approved_by: approval.approved_by,
-      skipped:
-        skippedIssues.includes(approvalKeyFor(campaignId, key)) ||
-        !stepExists(step),
+      skipped: skippedIssues.includes(approvalKeyFor(campaignId, key)),
+      missing: !issueExists(y, m),
     };
     if (approval.error) info.approval_error = approval.error;
     return info;
   };
 
-  const currentInfo = buildInfo(curKey, year, month, curStep, curApproval);
+  const currentInfo = buildInfo(curKey, year, month, curApproval);
 
   // The approval panel is a decision queue (Tim, 2026-10-22): it
   // shows ONLY the next issue still waiting on a decision — the
-  // first month from the current issue onward that is neither
-  // approved nor skipped — and decided issues leave the panel
-  // entirely. Approve November and December becomes the front of
-  // the queue (`queued_issue`) — but it only turns into the
+  // first month from the current issue onward that HAS CONTENT and
+  // is neither approved nor skipped — and decided issues leave the
+  // panel entirely. Approve November and December becomes the front
+  // of the queue (`queued_issue`) — but it only turns into the
   // actionable `pending_issue` once its approval window opens on
   // the 20th of the month before (Tim, 2026-10-23), so nothing
   // asks for December's approval in October. `next_issue` keeps
   // its first-undecided-after-current meaning, with the plain
   // calendar-next issue as its fallback.
+  //
+  // Missing months (no content, not skipped) never enter the
+  // queue — there is nothing to approve — but the first such hole
+  // is reported as `missing_issue` when it matters now: it IS the
+  // current month, it falls inside the 3-month runway horizon, or
+  // it sits before the next approvable issue (a hole in front of
+  // the queue). Beyond the horizon, a missing month is just the
+  // future the runway has not reached yet and stays quiet.
   let calendarNext: IssueInfo | null = null;
   let nextInfo: IssueInfo | null = null;
   let queuedInfo: IssueInfo | null = null;
   let queuedOpensOn: string | null = null;
+  let queuedAhead: number | null = null;
+  let missingInfo: IssueInfo | null = null;
+  let missingAhead: number | null = null;
   for (let ahead = 0; ahead <= 12; ahead++) {
     const m = ((month - 1 + ahead) % 12) + 1;
     const y = year + Math.floor((month - 1 + ahead) / 12);
@@ -424,21 +497,34 @@ export async function getIssueStatus(
             key,
             y,
             m,
-            stepForMonth(m),
             await getIssueApproval(supabase, key, campaignId)
           );
     if (ahead === 1) calendarNext = info;
-    if (!info.approved && !info.skipped) {
+    if (info.missing && !info.skipped && missingInfo === null) {
+      missingInfo = info;
+      missingAhead = ahead;
+    }
+    if (!info.approved && !info.skipped && !info.missing) {
       if (!queuedInfo) {
         queuedInfo = info;
         queuedOpensOn = approvalOpensOn(y, m);
+        queuedAhead = ahead;
       }
-      if (ahead >= 1) {
+      if (ahead >= 1 && !nextInfo) {
         nextInfo = info;
-        break;
       }
     }
+    if (nextInfo && missingInfo) break;
   }
+
+  const missingIssue =
+    missingInfo !== null &&
+    missingAhead !== null &&
+    (missingAhead === 0 ||
+      missingAhead <= 3 ||
+      (queuedAhead !== null && missingAhead < queuedAhead))
+      ? missingInfo
+      : null;
 
   // The front of the queue becomes the pending (actionable) issue
   // only once its approval window has opened — the 20th of the
@@ -458,6 +544,7 @@ export async function getIssueStatus(
     pending_issue: pendingInfo,
     queued_issue: queuedInfo,
     pending_opens_on: queuedOpensOn,
+    missing_issue: missingIssue,
     enrollments: counts,
     sent_this_month: sentCount || 0,
   };

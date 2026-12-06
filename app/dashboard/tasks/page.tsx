@@ -33,6 +33,11 @@ export default function TasksPage() {
   const [taskMode, setTaskMode] = useState<'create' | 'edit'>('create')
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
   const [newsletterTask, setNewsletterTask] = useState<string | null>(null)
+  const [newsletterMissing, setNewsletterMissing] = useState<{
+    month: string
+    year: number
+    campaignId: string
+  } | null>(null)
   const [showAllCompleted, setShowAllCompleted] = useState(false)
   const [viewScope, setViewScope] = useState<'mine' | 'team'>('mine')
   const [showScopeToggle, setShowScopeToggle] = useState(false)
@@ -100,6 +105,23 @@ export default function TasksPage() {
             !pending.approval_error
           ) {
             setNewsletterTask(pending.month_name)
+          }
+          // Loud flag (Tim, 2026-12-05): an upcoming month with NO
+          // drafted issue pins a red alert — nothing can send for
+          // that month until an issue exists, and the sender never
+          // substitutes another month's content.
+          const missing = issueData?.missing_issue
+          if (
+            missing &&
+            typeof missing.month_name === 'string' &&
+            typeof missing.year === 'number' &&
+            typeof issueData?.campaign_id === 'string'
+          ) {
+            setNewsletterMissing({
+              month: missing.month_name,
+              year: missing.year,
+              campaignId: issueData.campaign_id,
+            })
           }
         }
       } catch {
@@ -336,7 +358,8 @@ export default function TasksPage() {
     return (t.due_date || '') > _dueCutoffStr
   })
   const pendingTasksCount = dueTasks.length
-  const tasksDisplayCount = pendingTasksCount + (newsletterTask ? 1 : 0)
+  const tasksDisplayCount =
+    pendingTasksCount + (newsletterTask ? 1 : 0) + (newsletterMissing ? 1 : 0)
   const overdueTasksCount = pendingTasks.filter(function (t) {
     return (t.due_date || '') < _todayStr
   }).length
@@ -548,6 +571,32 @@ export default function TasksPage() {
             </div>
           ) : (
             <div className="divide-y divide-gray-100">
+              {newsletterMissing && (
+                <Link
+                  href={`/dashboard/campaigns/${newsletterMissing.campaignId}`}
+                  className="py-4 flex justify-between items-center gap-4 hover:bg-red-50 transition"
+                >
+                  <div className="flex items-start gap-3">
+                    <MailWarning
+                      size={20}
+                      className="text-red-500 mt-0.5 shrink-0"
+                    />
+                    <div className="space-y-1">
+                      <div className="font-medium text-gray-900">
+                        No {newsletterMissing.month} {newsletterMissing.year}{' '}
+                        newsletter issue drafted
+                      </div>
+                      <div className="text-sm text-gray-500">
+                        Nothing will send for {newsletterMissing.month} until
+                        an issue is created.
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-sm font-medium text-red-700 whitespace-nowrap">
+                    View newsletter {'→'}
+                  </span>
+                </Link>
+              )}
               {newsletterTask && (
                 <Link
                   href="/dashboard/campaigns/bb0b2174-639b-43fc-9f03-2bb289210de2"

@@ -72,6 +72,7 @@ type NewsletterIssueInfo = {
   approved_at: string | null
   approved_by: string | null
   skipped: boolean
+  missing: boolean
 }
 
 type NewsletterIssueStatus = {
@@ -80,6 +81,7 @@ type NewsletterIssueStatus = {
   pending_issue: NewsletterIssueInfo | null
   queued_issue: NewsletterIssueInfo | null
   pending_opens_on: string | null
+  missing_issue: NewsletterIssueInfo | null
   enrollments: { total: number; active: number; paused: number }
   sent_this_month: number
 }
@@ -615,21 +617,39 @@ const handlePreview = async (sequence: Sequence) => {
   const pendingIssue = issueStatus?.pending_issue || null
 
   // Newsletter campaign: show NEXT month's issue first (Tim,
-  // 2026-10-22). The list rotates so the upcoming issue leads and
-  // the rest follow in month order (Nov, Dec, Jan, ..., Oct).
+  // 2026-10-22). Issues live at year-aware slots (Dec 2026 = 100,
+  // Jan 2027 = 101, ... — see lib/newsletterIssue.ts issueStepFor);
+  // the upcoming issue's row leads when it exists, then the current
+  // issue's, with the archived 2026–27 steps (1–12) after the live
+  // issues.
   const displaySequences = (() => {
     if (!isNewsletterCampaign) return sequences
-    const torontoMonth = Number(
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/Toronto',
-        month: 'numeric',
-      }).format(new Date())
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Toronto',
+      year: 'numeric',
+      month: 'numeric',
+    }).formatToParts(new Date())
+    const torontoYear = Number(
+      parts.find((p) => p.type === 'year')?.value
     )
+    const torontoMonth = Number(
+      parts.find((p) => p.type === 'month')?.value
+    )
+    const issueStep = (y: number, m: number) =>
+      100 + (y - 2026) * 12 + m - 12
+    const nextYear = torontoMonth === 12 ? torontoYear + 1 : torontoYear
     const nextMonth = torontoMonth === 12 ? 1 : torontoMonth + 1
-    const nextStep = ((nextMonth - 6 + 12) % 12) + 1
-    const idx = sequences.findIndex((s) => s.step_number === nextStep)
-    if (idx <= 0) return sequences
-    return [...sequences.slice(idx), ...sequences.slice(0, idx)]
+    for (const step of [
+      issueStep(nextYear, nextMonth),
+      issueStep(torontoYear, torontoMonth),
+    ]) {
+      const idx = sequences.findIndex((s) => s.step_number === step)
+      if (idx > 0) {
+        return [...sequences.slice(idx), ...sequences.slice(0, idx)]
+      }
+      if (idx === 0) return sequences
+    }
+    return sequences
   })()
 
   return (
@@ -692,6 +712,20 @@ const handlePreview = async (sequence: Sequence) => {
 
           {issueStatus ? (
             <div className="space-y-4">
+              {issueStatus.missing_issue && (
+                <div className="bg-red-50 border border-red-300 text-red-800 rounded-xl px-4 py-3">
+                  <div className="font-semibold">
+                    ⚠ No {issueStatus.missing_issue.month_name}{' '}
+                    {issueStatus.missing_issue.year} issue has been drafted
+                  </div>
+                  <div className="text-sm mt-1">
+                    Nothing can send for{' '}
+                    {issueStatus.missing_issue.month_name} until an issue
+                    is created — the sender never substitutes another
+                    month&apos;s content.
+                  </div>
+                </div>
+              )}
               {pendingIssue ? (
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div>

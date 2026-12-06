@@ -12,11 +12,13 @@
 // (Tim, 2026-12-05): enrolled or not, and if enrolled, the next issue
 // going to them. That next issue is derived exactly the way the send
 // pipeline decides its audience (lib/newsletterIssue.ts): an issue
-// exists for a month only when the campaign has a sequence row for
-// that month's step, a skipped issue never sends, and "received"
-// means an email_logs 'sent' row for that issue's sequence inside
-// that month's Toronto window. No step numbers, no dates — just the
-// next issue's month name.
+// exists for a month only when the campaign has a content row in
+// that month's year-aware issue slot (issueStepFor), a skipped issue
+// never sends, and "received" means an email_logs 'sent' row for
+// this campaign inside that month's Toronto window (one issue per
+// campaign per month, so the campaign+window check IS the issue
+// check). No step numbers, no dates — just the next issue's month
+// name.
 //
 // STEP-MODEL drips: current_step is the step that sends at
 // next_send_at, and each following step is honestly projectable from
@@ -29,8 +31,8 @@ import {
   approvalKeyFor,
   getSkippedIssues,
   issueKeyFor,
+  issueStepFor,
   monthName,
-  stepForMonth,
   torontoMonthWindow,
   torontoYearMonth,
 } from './newsletterIssue';
@@ -231,9 +233,9 @@ export async function getEnrollmentOutlooks(
         for (let ahead = 0; ahead <= 13; ahead++) {
           const m = ((month - 1 + ahead) % 12) + 1;
           const y = year + Math.floor((month - 1 + ahead) / 12);
-          const seq = seqMap?.get(stepForMonth(m));
-          // No sequence row for that month = no issue exists in this
-          // campaign (same rule as getIssueStatus).
+          const seq = seqMap?.get(issueStepFor(y, m));
+          // No content row in that month's issue slot = no issue
+          // exists in this campaign (same rule as getIssueStatus).
           if (!seq) continue;
           if (skipped.includes(approvalKeyFor(e.campaign_id, issueKeyFor(y, m)))) {
             continue;
@@ -245,7 +247,6 @@ export async function getEnrollmentOutlooks(
             (l) =>
               l.contact_id === e.contact_id &&
               l.campaign_id === e.campaign_id &&
-              l.sequence_id === seq.id &&
               l.sent_at >= win.startIso &&
               l.sent_at < win.endIso
           );

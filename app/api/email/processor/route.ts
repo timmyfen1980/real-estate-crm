@@ -8,7 +8,7 @@ import { sendFollowupEmail } from '@/lib/outlookSend'
 import {
   torontoYearMonth,
   issueKeyFor,
-  stepForMonth,
+  issueStepFor,
   torontoMonthWindow,
   isIssueApproved,
   getNewsletterCampaignIds,
@@ -65,9 +65,13 @@ export async function GET(req: Request) {
 
     // =====================================
     // NEWSLETTER - MONTHLY ISSUE MODEL
-    // Only the current month's step may send, only when that issue
-    // (YYYY-MM) is approved, and only to active enrollments that have
-    // not already received it this month (email_logs check). The
+    // Only the CURRENT month+year's issue may send, only when that
+    // issue (YYYY-MM) is approved, and only to active enrollments
+    // that have not already received it this month (email_logs
+    // check). The issue's content lives at the year-aware slot
+    // issueStepFor(year, month): a month with no row there has NO
+    // issue — it is blocked loudly below and NEVER falls back to
+    // another month's or year's content (Tim, 2026-12-05). The
     // newsletter's current_step / next_send_at are never used or
     // advanced here.
     // =====================================
@@ -81,7 +85,7 @@ export async function GET(req: Request) {
       const now = new Date()
       const { year, month } = torontoYearMonth(now)
       const issueKey = issueKeyFor(year, month)
-      const issueStep = stepForMonth(month)
+      const issueStep = issueStepFor(year, month)
       // Every account's Monthly Issue campaign (audience 'newsletter')
       // runs the same model with ITS OWN approval, identity, hero and
       // sender. The FC campaign's run is unchanged: plain issue keys,
@@ -167,19 +171,27 @@ export async function GET(req: Request) {
           .single()
 
         if (!issueSequence) {
-          console.log(
-            `Newsletter: no sequence found for campaign ${nlCampaignId} step ${issueStep}`
+          // LOUD by design (Tim, 2026-12-05): a missing issue must
+          // never be papered over by sending another month's or
+          // year's content. Nothing sends; the gap is equally
+          // visible in the issue status (missing_issue) on the
+          // newsletter panel and the Tasks page.
+          console.error(
+            `NEWSLETTER BLOCKED: no issue drafted for ${issueKey} (campaign ${nlCampaignId}, slot ${issueStep}) — nothing sent for this issue.`
           )
           continue
         }
 
-        // Contacts who already received this issue this month
+        // Contacts who already received this issue this month.
+        // Issue-level, not sequence-level: exactly one issue sends
+        // per campaign per month, so any 'sent' log for this
+        // campaign inside the month window means this issue was
+        // received — regardless of which content row delivered it.
         const window = torontoMonthWindow(now)
         const { data: sentLogs } = await supabase
           .from('email_logs')
           .select('contact_id')
           .eq('campaign_id', nlCampaignId)
-          .eq('sequence_id', issueSequence.id)
           .eq('status', 'sent')
           .gte('sent_at', window.startIso)
           .lt('sent_at', window.endIso)
