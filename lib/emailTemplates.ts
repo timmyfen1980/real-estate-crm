@@ -156,6 +156,9 @@ export function buildNewsletterEmail({
   teamPhotoUrl,
   byline,
   footerPeople,
+  heroVariant,
+  heroBgUrl,
+  testMarker,
 }: any) {
   // Send-time name casing (Tim, 2026-11-03): see buildEmailTemplate.
   const displayFirstName = properName(firstName || '')
@@ -183,6 +186,30 @@ export function buildNewsletterEmail({
           <div style="font-size:13px; color:#777777; margin-top:2px;">${p.email}${p.phone ? ` &nbsp;•&nbsp; ${p.phone}` : ''}</div>`).join('')
     : null
 
+  // Hero construction is selectable for a one-off A/B in Tim's own
+  // inbox (2026-12-06). Variant 'A' paints the banner as the hero
+  // cell's BACKGROUND — the same fill mechanism as the red divider
+  // cell, which is the one element that always spans the frame in
+  // his Outlook — with a VML v:fill fallback for Word-engine
+  // Outlook; the test-send route passes heroBgUrl (the account's
+  // hosted hero) because a background needs a URL, not a CID.
+  // Anything else — including every production caller, which passes
+  // no variant — gets the December-standard <img> construction
+  // ('B'): unpinned td, unlocked table, width attribute + max-width.
+  const heroIsBackground = heroVariant === 'A' && !!heroBgUrl
+  const heroRowHtml = heroIsBackground ? `
+    <tr><td background="${heroBgUrl}" width="600" height="200" bgcolor="#ffffff" style="background-image:url('${heroBgUrl}'); background-size:100% 100%; background-position:center center; background-repeat:no-repeat; padding:0; margin:0;">
+      <!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:600px; height:200px;"><v:fill type="frame" src="${heroBgUrl}" /><v:textbox inset="0,0,0,0"><![endif]-->
+      <div style="height:200px; font-size:0; line-height:0;">&nbsp;</div>
+      <!--[if mso]></v:textbox></v:rect><![endif]-->
+    </td></tr>` : `
+    <tr><td>
+      <img src="${heroSrc}" width="600" alt="${displayTeamName}" style="width:100%; max-width:600px; height:auto; display:block; border:0;" />
+    </td></tr>`
+  const heroTableStyle = heroIsBackground
+    ? 'background-color:#ffffff; width:600px; max-width:600px; table-layout:fixed; mso-table-lspace:0pt; mso-table-rspace:0pt;'
+    : 'background-color:#ffffff; max-width:600px;'
+
   return `
 <!DOCTYPE html>
 <html>
@@ -193,12 +220,10 @@ export function buildNewsletterEmail({
 <body style="margin:0; padding:0; background-color:#e5e7eb; font-family: Arial, Helvetica, sans-serif;">
 <center>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#e5e7eb;">
-<tr><td align="center" style="padding:40px 0;">
+<tr><td align="center" style="padding:40px 0;">${testMarker ? `
+  <div style="font-size:11px; color:#888888; text-align:center; padding:0 0 10px 0;">${testMarker}</div>` : ''}
 
-  <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; width:600px; max-width:600px; table-layout:fixed; mso-table-lspace:0pt; mso-table-rspace:0pt;">
-    <tr><td width="600" style="width:600px; padding:0; margin:0;">
-      <img src="${heroSrc}" width="600" height="200" alt="${displayTeamName}" style="width:100%; height:auto; display:block; border:0;" />
-    </td></tr>
+  <table width="600" cellpadding="0" cellspacing="0" border="0" style="${heroTableStyle}">${heroRowHtml}
     <tr><td height="6" style="background-color:#d22630; font-size:0; line-height:0;">&nbsp;</td></tr>
     <tr><td style="padding:30px 28px 6px;">
       <div style="font-family: Georgia, 'Times New Roman', serif; font-size:32px; font-weight:700; color:#0f2a44; line-height:1.2;">
@@ -228,7 +253,6 @@ export function buildNewsletterEmail({
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e0dede; background-color:#fafafa;">
         <tr><td height="4" style="background-color:#d22630; font-size:0; line-height:0;">&nbsp;</td></tr>
         <tr><td align="center" style="padding:26px;">
-          <div style="font-size:11px; letter-spacing:3px; color:#d22630; font-weight:700; margin-bottom:14px;">YOUR TEAM</div>
           <img src="${teamPhotoSrc}" width="150" alt="${teamPhotoUrl ? displayTeamName : 'The Fennessey Comeau Group team'}" style="width:150px; height:auto; display:block; margin:0 auto; border:0;" />
           <div style="font-family: Georgia, 'Times New Roman', serif; font-weight:700; font-size:19px; margin-top:14px; color:#0f2a44;">${displayTeamName}</div>
           ${footerPeopleHtml ? `${footerPeopleHtml}

@@ -34,6 +34,18 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  // One-off hero A/B (2026-12-06, Tim's inbox only): ?variant=A renders
+  // the cell-background hero, ?variant=B the December-standard <img>
+  // hero (also the default when the param is absent); ?marker=<text>
+  // prints a small test-only label above the hero. Neither is stored
+  // anywhere — both live only in this request's render.
+  const variantParam = (
+    request.nextUrl.searchParams.get('variant') || ''
+  ).toUpperCase();
+  const heroVariant =
+    variantParam === 'A' ? 'A' : variantParam === 'B' ? 'B' : undefined;
+  const testMarker = request.nextUrl.searchParams.get('marker') || undefined;
+
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -61,7 +73,7 @@ export async function GET(request: NextRequest) {
     ? await supabase
         .from('accounts')
         .select(
-          'team_logo_url, brokerage_logo_url, brokerage_name, owner_user_id'
+          'team_logo_url, brokerage_logo_url, brokerage_name, owner_user_id, email_header_image_url'
         )
         .eq('id', accountId)
         .single()
@@ -97,6 +109,17 @@ export async function GET(request: NextRequest) {
   const heroB64 = readFileSync(join(process.cwd(), 'public', 'email-hero.b64'), 'utf8').trim();
   const teamPhotoB64 = readFileSync(join(process.cwd(), 'public', 'team-photo.b64'), 'utf8').trim();
 
+  // Variant A's background hero needs a hosted URL (a CID can't paint
+  // a cell background). Prefer the account's canonical account-assets
+  // file (a static object — the most reliable thing for a mail client
+  // to fetch); fall back to the account's configured header image URL.
+  const heroBgUrl =
+    (accountId
+      ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/account-assets/${accountId}/brand/email-hero.jpg`
+      : undefined) ||
+    (account as any)?.email_header_image_url ||
+    undefined;
+
   const html = buildNewsletterEmail({
     content: rawContent,
     firstName: 'Tim',
@@ -114,6 +137,9 @@ export async function GET(request: NextRequest) {
     unsubscribeLink: `${siteOrigin}/api/unsubscribe?contact_id=test`,
     ctaLink: sequence.cta_link || null,
     ctaText: sequence.cta_text || null,
+    heroVariant,
+    heroBgUrl,
+    testMarker,
   });
 
   let fromEmail = 'The FC Group <info@thefcgroup.ca>';
@@ -143,5 +169,8 @@ export async function GET(request: NextRequest) {
     resend_id: (send as any)?.data?.id || null,
     subject: "Test Newsletter",
     step: stepNumber,
+    variant: heroVariant || 'B (default)',
+    marker: testMarker || null,
+    hero_bg_url: heroVariant === 'A' ? heroBgUrl : null,
   });
 }
