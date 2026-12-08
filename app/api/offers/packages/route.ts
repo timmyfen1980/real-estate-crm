@@ -966,7 +966,8 @@ export async function POST(req: NextRequest) {
       }
       const created = await synCreatePackage({
         name: `${pkg.address || "Offer"} — documents for signature`,
-        type: signers.length > 1 ? "Sequential" : "concurrent",
+        // Signing is ALWAYS concurrent (Tim, 2026-12-08) — never sequential.
+        type: "concurrent",
         state: "draft",
         signers,
         documents: synDocs,
